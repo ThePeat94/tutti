@@ -1,19 +1,14 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
-import { api, roomApi } from '../api.ts';
-import { listener } from './fixtures.ts';
+import { api, type Listener } from '../api.ts';
+import { listener, renderInRoom } from './fixtures.tsx';
 import { MyStatus } from './MyStatus.tsx';
 
-function show(status: Parameters<typeof listener>[1]) {
-  const actions = { ...roomApi('ABC'), rejoin: vi.fn().mockResolvedValue(undefined) };
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <MyStatus me={listener('Ada', status)} code="ABC" actions={actions} />
-    </QueryClientProvider>,
-  );
-  return actions;
+function show(change: Partial<Listener>) {
+  const rejoin = vi.fn().mockResolvedValue(undefined);
+  renderInRoom(<MyStatus />, { listeners: [listener('Ada', change)] }, { rejoin });
+  return { rejoin };
 }
 
 test('says nothing while everything works', () => {
@@ -39,5 +34,5 @@ test('lets me choose between my devices', async () => {
 
 test('returns to the room after a new login', () => {
   show({ status: 'login_expired' });
-  expect(screen.getByRole('link').getAttribute('href')).toBe('/api/auth/login?next=%2Fr%2FABC');
+  expect(screen.getByRole('link').getAttribute('href')).toBe('/api/auth/login?next=%2Fr%2FABCDE23456');
 });

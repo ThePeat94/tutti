@@ -2,14 +2,13 @@
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.375rem 0;
-  contain-intrinsic-height: 60px;
-  content-visibility: auto;
+  height: 4rem;
 }
 
 .row img {
   flex: none;
-  border-radius: 0.125rem;
+  border-radius: 0.25rem;
+  background: var(--raised);
   object-fit: cover;
 }
 
@@ -27,9 +26,14 @@
 
 .title {
   font-weight: 600;
+  line-height: 1.35;
+}
+
+.row[aria-current] .title {
+  color: var(--accent);
 }
 
 .artists {
   color: var(--ink-soft);
-  font-size: 0.9375rem;
+  font-size: 0.875rem;
 }

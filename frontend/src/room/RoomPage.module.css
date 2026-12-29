@@ -1,53 +1,84 @@
+:root:has([data-dock]) {
+  --dock: calc(3.75rem + env(safe-area-inset-bottom));
+}
+
+:root:has([data-dock="player"]) {
+  --dock: calc(7.75rem + env(safe-area-inset-bottom));
+}
+
 .room {
-  max-width: 68rem;
+  display: flow-root;
+  min-height: 100dvh;
+  padding: env(safe-area-inset-top) var(--gutter) calc(var(--dock, 0px) + 0.75rem);
+  background: linear-gradient(var(--stage), var(--paper) min(38rem, 90dvh)) no-repeat;
+}
+
+.offline {
+  padding: 0.75rem 0;
+  color: #ffd36b;
+  font-size: 0.9375rem;
+}
+
+.dock {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 2;
+  padding: 0.25rem max(0px, env(safe-area-inset-right)) env(safe-area-inset-bottom)
+    max(0px, env(safe-area-inset-left));
+  background: linear-gradient(transparent, var(--paper) 1.5rem);
+}
+
+.stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 1rem;
+  max-width: 28rem;
   margin: 0 auto;
-  padding: 0 max(1.25rem, env(safe-area-inset-left)) 4rem;
+}
+
+/* The cover makes space for a hint, so that the controls stay on the screen. */
+.stage:has([data-hint]) {
+  --hint: 11rem;
 }
 
 .header {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 1rem 0;
+  justify-content: space-between;
+  padding-top: 0.5rem;
 }
 
-.header button:last-child {
+.header > button {
   margin-right: -0.625rem;
+  color: var(--ink);
 }
 
 .wordmark {
-  margin-right: auto;
   font-family: var(--display);
-  font-size: 1.5rem;
+  font-size: 1.375rem;
   font-weight: 800;
   font-stretch: 125%;
 }
 
-.offline {
-  margin-bottom: 1rem;
-  color: var(--ink-soft);
-}
-
-.columns,
-.stage,
-.side {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 2rem;
-  align-content: start;
-  min-width: 0;
-}
-
-@media (width >= 52rem) {
-  .columns {
-    grid-template-columns: minmax(0, 24rem) minmax(0, 1fr);
-    gap: 4rem;
-    padding-top: 1rem;
+@media (width >= 60rem) {
+  .room {
+    background: linear-gradient(to right, var(--stage), var(--paper) 60rem);
   }
 
-  .stage {
+  .columns {
+    display: grid;
+    grid-template-columns: minmax(0, 24rem) minmax(0, 1fr);
+    gap: clamp(3rem, 8vw, 7rem);
+    max-width: 76rem;
+    margin: 0 auto;
+    padding-top: 1.5rem;
+  }
+
+  .columns > .stage {
     position: sticky;
     top: 1.5rem;
     align-self: start;
+    width: 100%;
   }
 }

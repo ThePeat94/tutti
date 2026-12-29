@@ -1,10 +1,25 @@
 export type Me = { id: string; name: string; imageUrl: string; room: string };
 
-export type Track = { id: string; title: string; artists: string; imageUrl: string; durationMs: number };
+export type Track = {
+  id: string;
+  title: string;
+  artists: string;
+  imageUrl: string;
+  coverUrl: string;
+  durationMs: number;
+};
 
-export type QueueItem = Track & { itemId: string; addedBy: string };
+export type QueueItem = Track & { itemId: string; addedBy: string; fromSpotify: boolean };
 
 export type Playlist = { id: string; name: string; imageUrl: string; tracks: number };
+
+/** `next` is the offset of the following page, or 0 after the last one. */
+export type PlaylistPage = { tracks: Track[]; total: number; next: number };
+
+/** The saved songs of a person open like a playlist. */
+export const likedSongs = 'liked';
+
+export const maxPeople = 5;
 
 export type Device = { id: string; name: string; type: string };
 
@@ -75,6 +90,8 @@ export const api = {
   logout: () => request<void>('POST', '/auth/logout'),
   search: (text: string) => request<Track[]>('GET', `/search?q=${encodeURIComponent(text)}`),
   playlists: () => request<Playlist[]>('GET', '/playlists'),
+  playlistPage: (id: string, offset: number) =>
+    request<PlaylistPage>('GET', `/playlists/${encodeURIComponent(id)}/tracks?offset=${offset}`),
   devices: () => request<Device[]>('GET', '/devices'),
   createRoom: () => request<{ code: string }>('POST', '/rooms'),
   join: (code: string) => request<void>('POST', `/rooms/${encodeURIComponent(code)}/join`),

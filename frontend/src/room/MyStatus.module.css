@@ -1,8 +1,8 @@
 .hint {
-  padding: 1.25rem;
-  border-radius: 0.5rem;
-  background: #ffc940;
-  color: #1d1842;
+  padding: 1.125rem 1.25rem 1.25rem;
+  border-radius: 1rem;
+  background: #ffd36b;
+  color: #241a05;
 }
 
 .hint h2 {
@@ -15,8 +15,8 @@
 }
 
 .actions {
-  --accent: #1d1842;
-  --on-accent: #ffffff;
+  --accent: #241a05;
+  --on-accent: #ffe5a8;
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;

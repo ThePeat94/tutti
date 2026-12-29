@@ -1,83 +1,128 @@
-import { IconDoorExit, IconLink } from '@tabler/icons-react';
+import { IconDoorExit } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo } from 'react';
-import { useNavigate } from 'react-router';
+import { useEffect, useMemo, useState } from 'react';
+import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router';
 import { type Me, roomApi } from '../api.ts';
-import { Button, IconButton } from '../ui/Button.tsx';
-import { useAttempt, useNotice } from '../ui/notice.tsx';
+import { QueuePage } from '../queue/QueuePage.tsx';
+import { Library } from '../songs/Library.tsx';
+import { PlaylistPage } from '../songs/PlaylistPage.tsx';
+import { Search } from '../songs/Search.tsx';
+import { useTint } from '../tint/useTint.ts';
+import { IconButton } from '../ui/Button.tsx';
+import { Confirm } from '../ui/Confirm.tsx';
+import { useAttempt } from '../ui/notice.tsx';
+import { useWide } from '../ui/useWide.ts';
 import { meKey } from '../useMe.ts';
-import { AddSongs } from './AddSongs.tsx';
+import { countSongs } from './format.ts';
 import { Listeners } from './Listeners.tsx';
+import { MiniPlayer } from './MiniPlayer.tsx';
 import { MyStatus } from './MyStatus.tsx';
 import { NowPlaying } from './NowPlaying.tsx';
-import { Queue } from './Queue.tsx';
+import { RoomContext, useCurrentRoom, useRoomValue } from './RoomContext.ts';
 import styles from './RoomPage.module.css';
-import { useRoom } from './useRoom.ts';
+import { Tabs } from './Tabs.tsx';
+import { type LiveRoom, useRoom } from './useRoom.ts';
 
 export function RoomPage({ me, code }: { me: Me; code: string }) {
   const { room, connected } = useRoom(code);
-  const actions = useMemo(() => roomApi(code), [code]);
-  const queryClient = useQueryClient();
-  const navigate = useNavigate();
-  const attempt = useAttempt();
-  const notify = useNotice();
+  if (!room) return null;
+  return <OpenRoom room={room} me={me} connected={connected} />;
+}
 
-  const song = room?.queue[0];
+function OpenRoom({ room, me, connected }: { room: LiveRoom; me: Me; connected: boolean }) {
+  const actions = useMemo(() => roomApi(room.code), [room.code]);
+  const value = useRoomValue(room, me, actions);
+  const wide = useWide();
+  const page = useParams()['*'];
+  const song = room.queue[0];
+  useTint(song?.imageUrl);
   useEffect(() => {
-    document.title = song && room?.playing ? `${song.title} – Tutti` : 'Tutti';
+    document.title = song && room.playing ? `${song.title} – Tutti` : 'Tutti';
     return () => {
       document.title = 'Tutti';
     };
-  }, [song, room?.playing]);
+  }, [song, room.playing]);
+  // A new page starts at its top, like in an app.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [page]);
 
-  const invite = async () => {
-    const url = `${location.origin}/r/${code}`;
-    if (navigator.share && matchMedia('(pointer: coarse)').matches) {
-      await navigator.share({ title: 'Listen with me on Tutti', url }).catch(() => {});
-      return;
-    }
-    await navigator.clipboard.writeText(url).then(
-      () => notify('Link copied. Send it to your friends.'),
-      () => notify(url),
-    );
-  };
+  const pages = (
+    <Routes>
+      <Route path="search" element={<Search />} />
+      <Route path="library" element={<Library />} />
+      <Route path="library/:playlistId" element={<PlaylistPage />} />
+      <Route path="queue" element={<QueuePage />} />
+      <Route path="*" element={wide ? <Navigate to={value.linkTo('queue')} replace /> : <Stage />} />
+    </Routes>
+  );
+  return (
+    <RoomContext value={value}>
+      <div className={styles.room}>
+        {!connected && (
+          <p role="status" className={styles.offline}>
+            Connection lost. Your music goes on, and this page reconnects by itself.
+          </p>
+        )}
+        {wide ? (
+          <div className={styles.columns}>
+            <Stage />
+            <main>
+              <Tabs withRoom={false} />
+              {pages}
+            </main>
+          </div>
+        ) : (
+          <>
+            <main>{pages}</main>
+            <div className={styles.dock} data-dock={page && song ? 'player' : 'tabs'}>
+              {page && <MiniPlayer />}
+              <Tabs withRoom />
+            </div>
+          </>
+        )}
+      </div>
+    </RoomContext>
+  );
+}
+
+function Stage() {
+  return (
+    <div className={styles.stage}>
+      <header className={styles.header}>
+        <span className={styles.wordmark}>Tutti</span>
+        <LeaveButton />
+      </header>
+      <MyStatus />
+      <NowPlaying />
+      <Listeners />
+    </div>
+  );
+}
+
+function LeaveButton() {
+  const { actions, mine, people } = useCurrentRoom();
+  const [asking, setAsking] = useState(false);
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const attempt = useAttempt();
   const leave = () =>
     attempt(async () => {
       await actions.leave();
       await queryClient.invalidateQueries({ queryKey: meKey });
       navigate('/');
     });
-
-  if (!room) return null;
-  const myself = room.listeners.find((listener) => listener.id === me.id);
   return (
-    <div className={styles.room}>
-      <header className={styles.header}>
-        <span className={styles.wordmark}>Tutti</span>
-        <Button look="quiet" onClick={invite}>
-          <IconLink size={20} aria-hidden="true" />
-          Invite
-        </Button>
-        <IconButton label="Leave the room" onClick={leave}>
-          <IconDoorExit size={24} />
-        </IconButton>
-      </header>
-      {!connected && (
-        <p role="status" className={styles.offline}>
-          Connection lost. Your music goes on, and this page reconnects by itself.
-        </p>
+    <>
+      <IconButton label="Leave the room" onClick={() => setAsking(true)}>
+        <IconDoorExit size={24} />
+      </IconButton>
+      {asking && (
+        <Confirm title="Leave the room?" action="Leave" onConfirm={leave} onClose={() => setAsking(false)}>
+          {people.length > 1 ? 'Your music stops, and the others keep listening.' : 'Your music stops.'}
+          {mine.length > 0 && ` ${countSongs(mine.length)} of yours will no longer be played.`}
+        </Confirm>
       )}
-      <main className={styles.columns}>
-        <div className={styles.stage}>
-          {myself && <MyStatus me={myself} code={code} actions={actions} />}
-          <NowPlaying room={room} actions={actions} />
-        </div>
-        <div className={styles.side}>
-          <Listeners listeners={room.listeners} myId={me.id} />
-          <AddSongs actions={actions} />
-          <Queue upcoming={room.queue.slice(1)} listeners={room.listeners} myId={me.id} actions={actions} />
-        </div>
-      </main>
-    </div>
+    </>
   );
 }

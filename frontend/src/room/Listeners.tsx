@@ -1,49 +1,42 @@
-import type { Listener } from '../api.ts';
-import { Discs, inkOf } from '../ui/Discs.tsx';
+import { IconPlus } from '@tabler/icons-react';
+import { maxPeople } from '../api.ts';
+import { Avatar } from '../ui/Avatar.tsx';
 import { isListening, statusText } from './format.ts';
 import styles from './Listeners.module.css';
-
-const radiiPerSecond = 0.5;
-const limit = 1.6;
-
-/** Turns seconds into a distance that shows small differences and stays inside the frame. */
-export const offsetOf = (driftMs: number) =>
-  Math.max(-limit, Math.min(limit, (driftMs / 1000) * radiiPerSecond));
+import { useCurrentRoom } from './RoomContext.ts';
+import { useInvite } from './useInvite.ts';
 
 const headline = (listening: number, all: number) => {
   if (all === 1) return 'Only you so far';
   return listening > 0 && listening < all ? `${listening} of ${all} listening` : `${all} people`;
 };
 
-export function Listeners({ listeners, myId }: { listeners: Listener[]; myId: string }) {
-  const withInk = listeners.map((listener, index) => ({ ...listener, ink: inkOf(index) }));
-  const listening = withInk.filter(isListening);
-
+export function Listeners() {
+  const { room, people, myself } = useCurrentRoom();
+  const invite = useInvite(room.code);
   return (
-    <section className={styles.listeners} aria-labelledby="listeners">
-      <h2 id="listeners">{headline(listening.length, listeners.length)}</h2>
-      {listening.length > 0 && (
-        <div className={styles.discs}>
-          <Discs discs={listening.map(({ id, ink, driftMs }) => ({ id, ink, offset: offsetOf(driftMs) }))} />
-        </div>
-      )}
-      <ul>
-        {withInk.map((listener) => (
-          <li key={listener.id}>
-            <span
-              className={styles.ink}
-              style={{
-                borderColor: listener.ink,
-                background: isListening(listener) ? listener.ink : undefined,
-              }}
-            />
-            <span className={styles.name}>
-              {listener.name}
-              {listener.id === myId && ' (you)'}
-            </span>
-            <span className={styles.status}>{statusText(listener)}</span>
+    <section aria-labelledby="listeners">
+      <h2 id="listeners" className={styles.headline}>
+        {headline(people.filter(isListening).length, people.length)}
+      </h2>
+      <ul className={styles.people}>
+        {people.map((person) => (
+          <li key={person.id}>
+            <Avatar person={person} ink={person.ink} size={48} away={!isListening(person)} />
+            <span className={styles.name}>{person === myself ? 'You' : person.name}</span>
+            <span className={styles.status}>{statusText(person)}</span>
           </li>
         ))}
+        {people.length < maxPeople && (
+          <li>
+            <button type="button" className={styles.invite} onClick={invite}>
+              <span>
+                <IconPlus size={22} aria-hidden="true" />
+              </span>
+              Invite
+            </button>
+          </li>
+        )}
       </ul>
     </section>
   );

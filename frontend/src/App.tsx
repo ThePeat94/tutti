@@ -21,7 +21,7 @@ export function App() {
   if (me === undefined) return null;
   return (
     <Routes>
-      <Route path="/r/:code" element={me ? <RoomEntrance me={me} /> : <Welcome invited />} />
+      <Route path="/r/:code/*" element={me ? <RoomEntrance me={me} /> : <Welcome invited />} />
       <Route path="*" element={me ? <Home me={me} /> : <Welcome />} />
     </Routes>
   );

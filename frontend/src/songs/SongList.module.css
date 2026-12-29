@@ -1,0 +1,17 @@
+/* The browser skips rows that are far away. Clipping leaves space for a swipe to the edge. */
+.song {
+  margin: 0 calc(var(--gutter) * -1);
+  padding: 0 var(--gutter);
+  contain-intrinsic-height: 4rem;
+  content-visibility: auto;
+}
+
+.queued {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+}

@@ -1,0 +1,80 @@
+import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react';
+
+type Drag = { id: string; from: number; to: number; offset: number };
+
+const edge = 110; // px from the edge of the screen where the page starts to scroll
+const speed = 9; // px per frame
+
+/** Lets people drag the rows of a list by a handle, or move them with the arrow keys. */
+export function useReorder(ids: string[], onMove: (id: string, to: number) => void) {
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const pointer = useRef({ start: 0, y: 0, row: 1 });
+  const dragging = drag !== null;
+
+  const follow = () => {
+    const { start, y, row } = pointer.current;
+    const offset = y + window.scrollY - start;
+    setDrag((drag) => {
+      if (!drag) return null;
+      const to = Math.min(ids.length - 1, Math.max(0, drag.from + Math.round(offset / row)));
+      return { ...drag, offset, to };
+    });
+  };
+  const latest = useRef(follow);
+  latest.current = follow;
+
+  useEffect(() => {
+    if (!dragging) return;
+    let frame = requestAnimationFrame(function scroll() {
+      const { y } = pointer.current;
+      const step = y < edge ? -speed : y > window.innerHeight - edge * 1.5 ? speed : 0;
+      if (step) {
+        window.scrollBy(0, step);
+        latest.current();
+      }
+      frame = requestAnimationFrame(scroll);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [dragging]);
+
+  const handle = (id: string) => ({
+    onPointerDown: (event: PointerEvent<HTMLElement>) => {
+      if (event.button !== 0) return;
+      const row = event.currentTarget.closest('li')?.getBoundingClientRect().height || 1;
+      pointer.current = { start: event.clientY + window.scrollY, y: event.clientY, row };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      const from = ids.indexOf(id);
+      setDrag({ id, from, to: from, offset: 0 });
+    },
+    onPointerMove: (event: PointerEvent<HTMLElement>) => {
+      if (!drag) return;
+      pointer.current.y = event.clientY;
+      follow();
+    },
+    onPointerUp: () => {
+      if (drag && drag.from !== drag.to) onMove(drag.id, drag.to);
+      setDrag(null);
+    },
+    onPointerCancel: () => setDrag(null),
+    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+      const from = ids.indexOf(id);
+      const to = { ArrowUp: from - 1, ArrowDown: from + 1, Home: 0, End: ids.length - 1 }[event.key];
+      if (to === undefined) return;
+      event.preventDefault();
+      if (to === from || to < 0 || to >= ids.length) return;
+      onMove(id, to);
+      const button = event.currentTarget;
+      requestAnimationFrame(() => button.focus()); // moving the row in the page takes the focus away
+    },
+  });
+
+  /** How far a row makes way for the one that is being dragged. */
+  const offsetOf = (index: number) => {
+    if (!drag) return 0;
+    if (index === drag.from) return drag.offset;
+    if (index > drag.from && index <= drag.to) return -pointer.current.row;
+    if (index < drag.from && index >= drag.to) return pointer.current.row;
+    return 0;
+  };
+  return { handle, offsetOf, draggedId: drag?.id };
+}

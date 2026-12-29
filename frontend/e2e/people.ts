@@ -1,12 +1,13 @@
 import { type Browser, type BrowserContextOptions, test as base, expect, type Page } from '@playwright/test';
+import { ports } from '../playwright.config.ts';
 
-export type Name = 'ada' | 'ben';
-
-const fakeSpotify = 'http://127.0.0.1:8190';
+export type Name = 'ada' | 'ben' | 'cleo' | 'dana' | 'emil';
 
 /** Presses a button in someone's simulated Spotify app. */
-export async function inSpotify(name: Name, action: 'play' | 'pause' | 'open' | 'close' | 'reset') {
-  const response = await fetch(`${fakeSpotify}/people/${name}/${action}`, { method: 'POST' });
+export async function inSpotify(name: Name, action: string) {
+  const response = await fetch(`http://127.0.0.1:${ports.spotify}/people/${name}/${action}`, {
+    method: 'POST',
+  });
   expect(response.ok).toBe(true);
 }
 
@@ -21,9 +22,8 @@ type People = { visit: (name: Name, path?: string) => Promise<Page> };
 export const test = base.extend<People>({
   visit: async ({ browser, contextOptions, baseURL }, use) => {
     const pages: Page[] = [];
-    await inSpotify('ada', 'reset');
-    await inSpotify('ben', 'reset');
     await use(async (name, path = '/') => {
+      await inSpotify(name, 'reset');
       const page = await open(browser, { ...contextOptions, baseURL });
       pages.push(page);
       await page.goto(path);

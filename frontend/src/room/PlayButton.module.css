@@ -1,0 +1,28 @@
+.play {
+  --disc: 4.5rem;
+  display: grid;
+  place-items: center;
+  width: var(--disc);
+  height: var(--disc);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--on-accent);
+}
+
+.play:active {
+  scale: 0.95;
+}
+
+.play > * {
+  grid-area: 1 / 1;
+}
+
+.play > svg {
+  position: relative;
+}
+
+.lights {
+  width: 100%;
+}

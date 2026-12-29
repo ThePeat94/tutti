@@ -1,0 +1,41 @@
+.song {
+  margin: 0 calc(var(--gutter) * -1);
+  padding: 0 var(--gutter);
+  contain-intrinsic-height: 4rem;
+  content-visibility: auto;
+}
+
+.reordering {
+  user-select: none;
+}
+
+.reordering .song {
+  transition: translate 0.18s ease;
+}
+
+.reordering .dragged {
+  position: relative;
+  z-index: 1;
+  background: var(--raised);
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 0.35);
+  transition: none;
+}
+
+.handle {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 100%;
+  margin-right: -0.625rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  cursor: grab;
+  touch-action: none;
+}
+
+.handle:active {
+  cursor: grabbing;
+}

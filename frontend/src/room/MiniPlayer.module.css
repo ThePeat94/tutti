@@ -1,0 +1,76 @@
+.player {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 3.75rem;
+  margin: 0 0.5rem;
+  padding: 0 0.5rem;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  background: var(--stage);
+}
+
+.player button {
+  min-height: 2.25rem;
+  padding: 0 1rem;
+  color: var(--ink);
+}
+
+.player button:first-of-type:not([aria-label]) {
+  color: var(--on-accent);
+}
+
+.song {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  text-decoration: none;
+}
+
+.song img {
+  flex: none;
+  border-radius: 0.25rem;
+  object-fit: cover;
+}
+
+.text {
+  display: grid;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.text > span {
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+}
+
+.text > .away {
+  color: #ffd36b;
+}
+
+.progress {
+  position: absolute;
+  inset: auto 0.625rem 0;
+  height: 2px;
+  border-radius: 1px;
+  background: rgb(255 255 255 / 0.2);
+}
+
+.progress::after {
+  display: block;
+  height: 100%;
+  background: var(--ink);
+  scale: var(--played) 1;
+  transform-origin: left;
+  transition: scale 1s linear;
+  content: "";
+}

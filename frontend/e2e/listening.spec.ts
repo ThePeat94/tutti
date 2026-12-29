@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, inSpotify, test } from './people.ts';
+import { expect, inSpotify, type Name, test } from './people.ts';
 
 const nowPlaying = (page: Page) => page.getByRole('region', { name: 'Now playing' }).getByRole('heading');
 const listener = (page: Page, name: string) =>
@@ -7,31 +7,73 @@ const listener = (page: Page, name: string) =>
     .getByRole('region', { name: /people|listening|Only you/ })
     .getByRole('listitem')
     .filter({ hasText: name });
+const upNext = (page: Page) => page.getByRole('list', { name: 'Up next' }).getByRole('listitem');
+const mySongs = (page: Page) => page.getByRole('list', { name: 'My songs' }).getByRole('listitem');
 const together = /In sync|\d\.\d s (behind|ahead)/;
 
+/** Opens a page of the room. On a computer, the room itself is always there. */
+async function open(page: Page, name: 'Room' | 'Queue' | 'Search' | 'Library') {
+  const link = page.getByRole('navigation', { name: 'Room' }).getByRole('link', { name });
+  await expect(page.getByRole('link', { name: 'Search', exact: true })).toBeVisible();
+  if (name !== 'Room' || (await link.isVisible())) await link.click();
+}
+
+async function startRoom(page: Page) {
+  await page.getByRole('button', { name: 'Start a room' }).click();
+  await expect(page).toHaveURL(/\/r\/\w+/);
+  return `/r/${page.url().split('/r/')[1]?.slice(0, 10)}`;
+}
+
+async function join(visit: (name: Name, path: string) => Promise<Page>, name: Name, path: string) {
+  const page = await visit(name, path);
+  await page.getByRole('button', { name: 'Join the room' }).click();
+  return page;
+}
+
 async function addSong(page: Page, title: string) {
+  await open(page, 'Search');
   await page.getByRole('searchbox').fill(title);
+  const added = page.waitForResponse((response) => response.url().endsWith('/queue') && response.ok());
   await page.getByRole('button', { name: `Add ${title}` }).click();
-  await expect(page.getByRole('button', { name: `Added ${title}` })).toBeVisible();
-  await page.getByRole('button', { name: 'Clear search' }).click();
+  await added;
+}
+
+/** Moves a finger to the side, which only a real browser turns into pointer events. */
+async function swipe(page: Page, title: string, distance: number) {
+  const row = page.getByText(title, { exact: true });
+  await row.scrollIntoViewIfNeeded();
+  const box = await row.boundingBox();
+  if (!box) throw new Error(`${title} is not on the screen`);
+  const browser = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', moved = 0) =>
+    browser.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x: 150 + moved, y: box.y + box.height / 2 }],
+    });
+  await touch('touchStart');
+  for (let step = 1; step <= 8; step++) await touch('touchMove', (distance * step) / 8);
+  await touch('touchEnd');
 }
 
 test('two people listen to the same queue', async ({ visit }) => {
   const ada = await visit('ada');
-  await ada.getByRole('button', { name: 'Start a room' }).click();
-  await expect(ada).toHaveURL(/\/r\/\w+/);
+  const path = await startRoom(ada);
   await addSong(ada, 'Copper Sky');
-
-  const ben = await visit('ben', new URL(ada.url()).pathname);
-  await ben.getByRole('button', { name: 'Join the room' }).click();
+  const ben = await join(visit, 'ben', path);
   await addSong(ben, 'Harbour Lights');
-  await expect(ada.getByRole('region', { name: 'Up next' })).toContainText('Harbour Lights');
+  await open(ada, 'Queue');
+  await expect(upNext(ada)).toContainText(['Harbour Lights']);
 
+  await open(ada, 'Room');
+  await open(ben, 'Room');
   await ada.getByRole('button', { name: 'Play for everyone' }).click();
-  for (const page of [ada, ben]) {
+  for (const [page, me, other] of [
+    [ada, 'You', 'Ben'],
+    [ben, 'You', 'Ada'],
+  ] as const) {
     await expect(nowPlaying(page)).toHaveText('Copper Sky');
-    await expect(listener(page, 'Ada')).toContainText(together, { timeout: 10_000 });
-    await expect(listener(page, 'Ben')).toContainText(together, { timeout: 10_000 });
+    await expect(listener(page, me)).toContainText(together, { timeout: 10_000 });
+    await expect(listener(page, other)).toContainText(together, { timeout: 10_000 });
   }
 
   await ben.getByRole('button', { name: 'Skip for everyone' }).click();
@@ -41,60 +83,108 @@ test('two people listen to the same queue', async ({ visit }) => {
 
 test('everyone takes turns with their own songs', async ({ visit }) => {
   const ada = await visit('ada');
-  await ada.getByRole('button', { name: 'Start a room' }).click();
-  await expect(ada).toHaveURL(/\/r\/\w+/);
+  const path = await startRoom(ada);
   await addSong(ada, 'Copper Sky');
   await addSong(ada, 'Intermission');
   await addSong(ada, 'Night Bus Home');
-  const ben = await visit('ben', new URL(ada.url()).pathname);
-  await ben.getByRole('button', { name: 'Join the room' }).click();
+  const ben = await join(visit, 'ben', path);
   await addSong(ben, 'Harbour Lights');
+  await open(ben, 'Queue');
+  await expect(upNext(ben)).toContainText(['Harbour Lights', 'Intermission', 'Night Bus Home']);
 
-  const upNext = ben.getByRole('region', { name: 'Up next' });
-  await expect(upNext.getByRole('listitem')).toContainText([
-    'Harbour Lights',
-    'Intermission',
-    'Night Bus Home',
-  ]);
-  await upNext.getByRole('button', { name: 'Only mine' }).click();
-  await expect(upNext.getByRole('listitem')).toHaveCount(1);
+  await open(ada, 'Queue');
+  await ada.getByRole('button', { name: /My songs/ }).click();
+  await expect(mySongs(ada)).toContainText(['Intermission', 'Night Bus Home']);
+  const handle = await ada.getByRole('button', { name: /^Move Night Bus Home/ }).boundingBox();
+  if (!handle) throw new Error('no handle');
+  await ada.mouse.move(handle.x + 20, handle.y + 30);
+  await ada.mouse.down();
+  await ada.mouse.move(handle.x + 20, handle.y - 10, { steps: 4 });
+  await ada.mouse.move(handle.x + 20, handle.y - 30, { steps: 4 });
+  await ada.mouse.up();
+  await expect(mySongs(ada)).toContainText(['Night Bus Home', 'Intermission']);
+  await expect(upNext(ben)).toContainText(['Harbour Lights', 'Night Bus Home', 'Intermission']);
+});
 
-  await ada.getByRole('button', { name: 'Move Night Bus Home to the top of your songs' }).click();
-  await upNext.getByRole('button', { name: 'Only mine' }).click();
-  await expect(upNext.getByRole('listitem')).toContainText([
-    'Harbour Lights',
-    'Night Bus Home',
-    'Intermission',
-  ]);
+test('songs from a playlist can be added one by one', async ({ visit, hasTouch }) => {
+  const ada = await visit('ada');
+  await startRoom(ada);
+  await open(ada, 'Library');
+  await ada.getByRole('link', { name: /Friday kitchen/ }).click();
+  await ada.getByRole('button', { name: 'Add Warm Static' }).click();
+  if (hasTouch) await swipe(ada, 'Second Balcony', 180);
+  else await ada.getByRole('button', { name: 'Add Second Balcony' }).click();
+  await expect(ada.getByRole('button', { name: 'Take Second Balcony out of your queue' })).toBeVisible();
+  await ada.getByRole('button', { name: 'Add Copper Sky' }).click();
+
+  await open(ada, 'Queue');
+  await ada.getByRole('button', { name: /My songs/ }).click();
+  await expect(mySongs(ada)).toContainText(['Second Balcony', 'Copper Sky']);
+  if (hasTouch) await swipe(ada, 'Second Balcony', -140);
+  else await ada.getByRole('button', { name: 'Remove Second Balcony' }).click();
+  await expect(mySongs(ada)).toHaveText([/Copper Sky/]);
+});
+
+test('a song that someone queues in Spotify joins their songs', async ({ visit }) => {
+  const ada = await visit('ada');
+  await startRoom(ada);
+  await addSong(ada, 'Copper Sky');
+  await addSong(ada, 'Harbour Lights');
+  await open(ada, 'Room');
+  await ada.getByRole('button', { name: 'Play for everyone' }).click();
+  await expect(listener(ada, 'You')).toContainText(together, { timeout: 10_000 });
+
+  await inSpotify('ada', 'queue?track=demo14');
+  await open(ada, 'Queue');
+  await expect(upNext(ada)).toContainText(['Harbour Lights', 'Orbit Song'], { timeout: 25_000 });
+  await expect(upNext(ada).last().getByRole('img', { name: 'Queued in Spotify' })).toBeVisible();
+  await open(ada, 'Room');
+  await expect(nowPlaying(ada)).toHaveText('Copper Sky');
+  await expect(listener(ada, 'You')).toContainText(together);
 });
 
 test('someone whose app was closed gets back in', async ({ visit }) => {
   const ada = await visit('ada');
-  await ada.getByRole('button', { name: 'Start a room' }).click();
-  await ada.getByRole('button', { name: 'Playlists' }).click();
-  await ada.getByRole('button', { name: /Friday kitchen/ }).click();
+  await startRoom(ada);
+  await open(ada, 'Library');
+  await ada.getByRole('link', { name: /Friday kitchen/ }).click();
+  await ada.getByRole('button', { name: 'Shuffle and add' }).click();
   await expect(ada.getByText('Added 8 songs from Friday kitchen')).toBeVisible();
   await inSpotify('ada', 'close');
 
+  await open(ada, 'Room');
   await ada.getByRole('button', { name: 'Play for everyone' }).click();
   await expect(ada.getByRole('heading', { name: 'Open Spotify to listen' })).toBeVisible();
   await inSpotify('ada', 'open');
-  await expect(listener(ada, 'Ada')).toContainText(together, { timeout: 25_000 });
+  await expect(listener(ada, 'You')).toContainText(together, { timeout: 25_000 });
 });
 
 test('the next song starts without anyone touching the app', async ({ visit }) => {
   const ada = await visit('ada');
-  await ada.getByRole('button', { name: 'Start a room' }).click();
+  await startRoom(ada);
   await addSong(ada, 'Intermission');
   await addSong(ada, 'Night Bus Home');
+  await open(ada, 'Room');
   await ada.getByRole('button', { name: 'Play for everyone' }).click();
   await expect(nowPlaying(ada)).toHaveText('Night Bus Home', { timeout: 20_000 });
-  await expect(listener(ada, 'Ada')).toContainText(together, { timeout: 10_000 });
+  await expect(listener(ada, 'You')).toContainText(together, { timeout: 10_000 });
+});
+
+test('five people fill a room', async ({ visit }) => {
+  const ada = await visit('ada');
+  const path = await startRoom(ada);
+  for (const name of ['ben', 'cleo', 'dana', 'emil'] as const) {
+    await expect(ada.getByRole('button', { name: 'Invite' })).toBeVisible();
+    await join(visit, name, path);
+  }
+  await expect(ada.getByRole('heading', { name: '5 people' })).toBeAttached();
+  await expect(ada.getByRole('button', { name: 'Invite' })).toHaveCount(0);
 });
 
 test('leaving goes back to the start', async ({ visit }) => {
   const ada = await visit('ada');
-  await ada.getByRole('button', { name: 'Start a room' }).click();
+  await startRoom(ada);
   await ada.getByRole('button', { name: 'Leave the room' }).click();
+  await ada.getByRole('dialog').getByRole('button', { name: 'Leave' }).click();
   await expect(ada.getByRole('button', { name: 'Start a room' })).toBeVisible();
 });
