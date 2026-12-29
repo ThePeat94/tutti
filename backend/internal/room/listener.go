@@ -161,12 +161,7 @@ func (l *listener) step(ctx context.Context) time.Duration {
 	}
 
 	if l.skipped != "" && state.Playing && l.skipped != state.Queue[0].ID {
-		status, left := l.hasLeft(ctx)
 		l.skipped, l.epoch = "", -1
-		l.upcoming.forget()
-		if left {
-			return l.stepAway(status)
-		}
 	}
 	now := time.Now()
 	switch {
@@ -301,7 +296,7 @@ func (l *listener) hasLeft(ctx context.Context) (Status, bool) {
 	switch {
 	case !l.following:
 		return "", false
-	case l.skipped != "", l.seenAt.IsZero(): // nobody has looked for minutes, or since the restart
+	case l.seenAt.IsZero(): // nobody has looked since the restart
 	case !l.confirmed, time.Since(l.seenAt) < lookLasts, min(left, played) < boundary:
 		return "", false
 	}
@@ -559,7 +554,7 @@ func (l *listener) check(ctx context.Context, state State, epoch int) time.Durat
 		if !seen.Playing {
 			return l.stepAway(StatusPaused)
 		}
-		return l.skip(ctx, state.Queue[0], seen)
+		return l.skip(ctx, state.Queue[0])
 	case pausedByUser:
 		return l.stepAway(StatusPaused)
 	case playsOther:
@@ -570,17 +565,14 @@ func (l *listener) check(ctx context.Context, state State, epoch int) time.Durat
 	return time.Until(l.nextCheck)
 }
 
-// skip waits for the next song, because the app plays another one each time. Some
-// songs are not available in every country. If the other one is from the room, it
-// goes on meanwhile: a phone would close an app that is silent for minutes.
-func (l *listener) skip(ctx context.Context, item Item, seen *spotify.Playback) time.Duration {
-	if !l.upcoming.knows(seen) {
-		if err := l.player.Pause(ctx); err != nil {
-			return l.fail(err)
-		}
-		l.following = false
+// skip pauses the app until the next song, because it plays another one each
+// time. Some songs are not available in every country.
+func (l *listener) skip(ctx context.Context, item Item) time.Duration {
+	if err := l.player.Pause(ctx); err != nil {
+		return l.fail(err)
 	}
-	l.skipped = item.ID
+	l.following, l.skipped = false, item.ID
+	l.upcoming.forget()
 	l.show(StatusUnplayable, 0)
 	return untilSomething
 }

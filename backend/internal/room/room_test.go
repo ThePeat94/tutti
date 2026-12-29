@@ -265,53 +265,22 @@ func TestASongThatIsMissingInACountry(t *testing.T) {
 	})
 }
 
-func TestLeavingWhileASongIsMissing(t *testing.T) {
-	own := song("own", time.Hour).Track
-	for name, test := range map[string]struct {
-		act, then func(p *party)
-		hears     string
-		status    Status
-	}{
-		"paused": {
-			act: func(p *party) { p.players["ben"].PressPause() }, status: StatusPaused,
-		},
-		"own music": {
-			act: func(p *party) { p.players["ben"].Choose(own) }, hears: "own", status: StatusElsewhere,
-		},
-		"paused, then the room as well": {
-			act: func(p *party) { p.players["ben"].PressPause() }, status: StatusPaused,
-			then: func(p *party) { p.must(p.room.Pause(p.ctx)); p.after(5 * time.Second); p.play() },
-		},
-		"own music while the room pauses": {
-			act: func(p *party) { p.players["ben"].Choose(own) }, hears: "own", status: StatusElsewhere,
-			then: func(p *party) { p.must(p.room.Pause(p.ctx)) },
-		},
-		"own music, then out of the room": {
-			act: func(p *party) { p.players["ben"].Choose(own) }, hears: "own",
-			then: func(p *party) { p.must(p.manager.Leave(p.ctx, "ben")) },
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			inBubble(t, []string{"ada", "ben"}, func(p *party) {
-				p.players["ben"].Miss("b")
-				p.add("a", "b", "c", "d")
-				p.play()
-				p.after(4 * time.Minute)
-				test.act(p)
-				p.after(time.Minute)
-				if test.then != nil {
-					test.then(p)
-				}
-				p.after(90 * time.Second) // c has begun
-				p.wantStatus("ben", test.status)
-				if test.hears == "" {
-					p.wantPaused("ben")
-				} else {
-					p.wantHeard(test.hears, 5*time.Second, "ben")
-				}
-			})
-		})
-	}
+func TestOwnMusicWhileASongIsMissing(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.players["ben"].Miss("b")
+		p.add("a", "b", "c", "d")
+		p.play()
+		p.after(4 * time.Minute)
+		p.players["ben"].Choose(song("own", time.Hour).Track)
+		p.after(30 * time.Second)
+		p.must(p.room.Pause(p.ctx))
+		p.after(5 * time.Second)
+		p.play()
+		p.after(2 * time.Minute)
+		p.wantTogether("c", time.Second, "ada")
+		p.wantStatus("ben", StatusElsewhere)
+		p.wantHeard("own", 5*time.Second, "ben")
+	})
 }
 
 func TestAMissingSongDoesNotCountForTheNextOne(t *testing.T) {
