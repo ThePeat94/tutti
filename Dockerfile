@@ -27,3 +27,6 @@ ENV STATIC_DIR=/web
 EXPOSE 8080
 HEALTHCHECK --start-period=30s --interval=30s --timeout=5s CMD ["/server", "healthcheck"]
 ENTRYPOINT ["/server"]
+ARG VERSION=local
+LABEL org.opencontainers.image.version=$VERSION
+LABEL org.opencontainers.image.source=https://github.com/ThePeat94/tutti
