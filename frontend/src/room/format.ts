@@ -23,7 +23,7 @@ export function statusText({ status, driftMs }: Listener): string {
     case 'ready':
       return 'Ready';
     case 'syncing':
-      return 'Catching up';
+      return 'Syncing';
     case 'in_sync':
       if (Math.abs(driftMs) < together) return 'In sync';
       return `${(Math.abs(driftMs) / 1000).toFixed(1)} s ${driftMs < 0 ? 'behind' : 'ahead'}`;
