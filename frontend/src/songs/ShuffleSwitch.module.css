@@ -1,0 +1,20 @@
+.switch {
+  position: relative;
+  display: grid;
+}
+
+/* The dot tells the difference without the color. */
+.switch:has([aria-pressed="true"])::after {
+  position: absolute;
+  bottom: 0.125rem;
+  left: calc(50% - 0.125rem);
+  width: 0.25rem;
+  height: 0.25rem;
+  border-radius: 50%;
+  background: var(--accent);
+  content: "";
+}
+
+.switch button[aria-pressed="true"] {
+  color: var(--accent);
+}

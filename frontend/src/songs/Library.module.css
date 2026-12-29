@@ -6,12 +6,23 @@
 }
 
 .tile {
+  position: relative;
+}
+
+.tile a {
   display: grid;
   text-decoration: none;
 }
 
-.tile:active {
+.tile a:active {
   scale: 0.97;
+}
+
+/* In the corner of the cover, above the two lines of text. */
+.tile > button {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 3.5rem;
 }
 
 .tile strong {
@@ -21,7 +32,7 @@
   white-space: nowrap;
 }
 
-.tile:hover strong {
+.tile a:hover strong {
   text-decoration: underline;
 }
 

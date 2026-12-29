@@ -1,4 +1,4 @@
-import { IconArrowsShuffle, IconChevronLeft, IconHeartFilled, IconPlus } from '@tabler/icons-react';
+import { IconChevronLeft, IconHeartFilled, IconPlaylistAdd } from '@tabler/icons-react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
@@ -10,7 +10,10 @@ import { Cover } from '../ui/Cover.tsx';
 import { useAttempt, useNotice } from '../ui/notice.tsx';
 import { usePlaylists } from './Library.tsx';
 import styles from './PlaylistPage.module.css';
+import { PlayPlaylist } from './PlayPlaylist.tsx';
+import { ShuffleSwitch } from './ShuffleSwitch.tsx';
 import { SongList } from './SongList.tsx';
+import { useShuffle } from './useShuffle.ts';
 
 export function PlaylistPage() {
   const { playlistId = '' } = useParams();
@@ -24,6 +27,11 @@ export function PlaylistPage() {
   });
   const name = playlistId === likedSongs ? 'Liked songs' : (playlist?.name ?? 'Playlist');
   const total = data?.pages[0]?.total;
+  const songs =
+    data?.pages.flatMap(({ tracks }, page) =>
+      tracks.map((track) => ({ track, offset: Number(data.pageParams[page]) })),
+    ) ?? [];
+  const [shuffle] = useShuffle();
 
   return (
     <section aria-label={name}>
@@ -44,9 +52,22 @@ export function PlaylistPage() {
           {total !== undefined && <p>{countSongs(total)}</p>}
         </div>
       </header>
-      {total ? <AddAll id={playlistId} name={name} total={total} /> : null}
+      {total ? (
+        <div className={styles.actions}>
+          <AddAll id={playlistId} name={name} total={total} />
+          <ShuffleSwitch />
+          <PlayPlaylist id={playlistId} name={name} large />
+        </div>
+      ) : null}
       {total === 0 && <p className={styles.message}>This playlist has no songs.</p>}
-      <SongList tracks={data?.pages.flatMap(({ tracks }) => tracks) ?? []} label="Songs" />
+      <SongList
+        tracks={songs.map(({ track }) => track)}
+        label="Songs"
+        startAt={(track, index) => (actions, signal) => {
+          const order = { shuffle, startId: track.id, offset: songs[index]?.offset };
+          return actions.playPlaylist(playlistId, order, signal);
+        }}
+      />
       {error && <p className={styles.message}>{error.message}</p>}
       {error && data && (
         <Button look="quiet" onClick={() => fetchNextPage()}>
@@ -58,12 +79,14 @@ export function PlaylistPage() {
   );
 }
 
+/** Adds the songs without an interruption for the others. */
 function AddAll({ id, name, total }: { id: string; name: string; total: number }) {
   const { actions } = useCurrentRoom();
+  const [shuffle] = useShuffle();
   const attempt = useAttempt();
   const notify = useNotice();
   const [busy, setBusy] = useState(false);
-  const add = async (shuffle: boolean) => {
+  const add = async () => {
     setBusy(true);
     await attempt(async () => {
       const { added } = await actions.addPlaylist(id, shuffle);
@@ -72,16 +95,10 @@ function AddAll({ id, name, total }: { id: string; name: string; total: number }
     setBusy(false);
   };
   return (
-    <div className={styles.actions}>
-      <Button disabled={busy} onClick={() => add(true)}>
-        <IconArrowsShuffle size={20} aria-hidden="true" />
-        Shuffle and add
-      </Button>
-      <Button look="quiet" disabled={busy} onClick={() => add(false)}>
-        <IconPlus size={20} aria-hidden="true" />
-        Add in order
-      </Button>
-    </div>
+    <Button look="quiet" disabled={busy} onClick={add}>
+      <IconPlaylistAdd size={22} aria-hidden="true" />
+      Add to queue
+    </Button>
   );
 }
 
