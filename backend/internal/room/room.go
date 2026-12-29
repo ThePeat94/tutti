@@ -1,0 +1,309 @@
+package room
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"log/slog"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/ThePeat94/spotify-sync/internal/spotify"
+)
+
+const saveTimeout = 5 * time.Second
+
+var (
+	ErrQueueFull   = errors.New("the queue is full")
+	ErrUnknownItem = errors.New("the song is no longer in the queue")
+)
+
+// Room is the shared state of one group. All changes go through its mutex.
+type Room struct {
+	Code string
+
+	save func(ctx context.Context, code string, state State) error
+	log  *slog.Logger
+
+	mu        sync.Mutex
+	state     State
+	epoch     int // counts the commands that every Spotify app has to carry out
+	listeners []*listener
+	watchers  map[chan struct{}]struct{}
+	songEnd   *time.Timer
+}
+
+func newRoom(code string, state State, save func(context.Context, string, State) error, log *slog.Logger) *Room {
+	r := &Room{Code: code, state: state, save: save, log: log.With("room", code), watchers: map[chan struct{}]struct{}{}}
+	r.songEnd = time.AfterFunc(untilSomething, r.songEnded)
+	r.schedule()
+	return r
+}
+
+type Listener struct {
+	Person
+	Status Status
+	Drift  time.Duration
+	Device string
+}
+
+type Snapshot struct {
+	Code      string
+	At        time.Time
+	Playing   bool
+	Position  time.Duration
+	Queue     []Item
+	Listeners []Listener
+}
+
+func (r *Room) Snapshot() Snapshot {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now()
+	snapshot := Snapshot{
+		Code: r.Code, At: now, Playing: r.state.Playing, Position: r.state.clock(now),
+		Queue: slices.Clone(r.state.Queue),
+	}
+	for _, l := range r.listeners {
+		snapshot.Listeners = append(snapshot.Listeners, Listener{Person: l.person, Status: l.status, Drift: l.drift, Device: l.device})
+	}
+	return snapshot
+}
+
+// Watch signals every change. Several changes in a row may become one signal.
+func (r *Room) Watch() (changes <-chan struct{}, stop func()) {
+	watcher := make(chan struct{}, 1)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.watchers[watcher] = struct{}{}
+	return watcher, func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		delete(r.watchers, watcher)
+	}
+}
+
+// Play starts the music for everyone. The person who asks for it also gets it
+// if they were away or listened to something else.
+func (r *Room) Play(ctx context.Context, personID string) error {
+	return r.change(ctx, true, func(s *State, now time.Time) error {
+		r.requestLocked(personID, "")
+		s.Play(now)
+		return nil
+	})
+}
+
+func (r *Room) Pause(ctx context.Context) error {
+	return r.change(ctx, true, func(s *State, now time.Time) error {
+		s.Pause(now)
+		return nil
+	})
+}
+
+// Skip does nothing if the song is over already. Two people who press the
+// button at the same time therefore skip one song and not two.
+func (r *Room) Skip(ctx context.Context, itemID string) error {
+	return r.change(ctx, true, func(s *State, now time.Time) error {
+		if current, ok := s.Current(); !ok || current.ID != itemID {
+			return ErrUnknownItem
+		}
+		s.Skip(now)
+		return nil
+	})
+}
+
+func (r *Room) Seek(ctx context.Context, itemID string, position time.Duration) error {
+	return r.change(ctx, true, func(s *State, now time.Time) error {
+		if current, ok := s.Current(); !ok || current.ID != itemID {
+			return ErrUnknownItem
+		}
+		s.Seek(position, now)
+		return nil
+	})
+}
+
+// Add returns how many of the songs still fit into the queue.
+func (r *Room) Add(ctx context.Context, personID string, tracks []spotify.Track) (added int, err error) {
+	items := make([]Item, len(tracks))
+	for i, track := range tracks {
+		items[i] = Item{ID: rand.Text(), Track: track, AddedBy: personID}
+	}
+	err = r.change(ctx, false, func(s *State, _ time.Time) error {
+		before := len(s.Queue)
+		s.Add(items)
+		if added = len(s.Queue) - before; added == 0 && len(items) > 0 {
+			return ErrQueueFull
+		}
+		return nil
+	})
+	return added, err
+}
+
+func (r *Room) Remove(ctx context.Context, itemID string) error {
+	return r.changeUpcoming(ctx, itemID, (*State).Remove)
+}
+
+func (r *Room) PlayNext(ctx context.Context, itemID string) error {
+	return r.changeUpcoming(ctx, itemID, (*State).PlayNext)
+}
+
+func (r *Room) changeUpcoming(ctx context.Context, itemID string, apply func(*State, string) bool) error {
+	return r.change(ctx, false, func(s *State, _ time.Time) error {
+		if !apply(s, itemID) {
+			return ErrUnknownItem
+		}
+		return nil
+	})
+}
+
+// Rejoin brings a listener back to the current position.
+func (r *Room) Rejoin(personID, deviceID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.requestLocked(personID, deviceID)
+}
+
+func (r *Room) requestLocked(personID, deviceID string) {
+	for _, l := range r.listeners {
+		if l.person.ID == personID {
+			l.request = &request{deviceID: deviceID}
+			l.poke()
+		}
+	}
+}
+
+// change applies a wish to a copy, so that a failed save leaves the room as it was.
+func (r *Room) change(ctx context.Context, command bool, apply func(*State, time.Time) error) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now()
+	next := r.state.clone()
+	next.Advance(now)
+	if err := apply(&next, now); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, saveTimeout)
+	defer cancel()
+	if err := r.save(ctx, r.Code, next); err != nil {
+		return err
+	}
+	if command {
+		r.epoch++
+	}
+	r.setState(next)
+	return nil
+}
+
+func (r *Room) songEnded() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	next := r.state.clone()
+	if !next.Advance(time.Now()) {
+		r.schedule()
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), saveTimeout)
+	defer cancel()
+	if err := r.save(ctx, r.Code, next); err != nil {
+		// The music goes on. The position follows from the clock anyway.
+		r.log.Error("could not save the next song", "error", err)
+	}
+	r.setState(next)
+}
+
+func (r *Room) setState(next State) {
+	r.state = next
+	r.schedule()
+	r.notify()
+	for _, l := range r.listeners {
+		l.poke()
+	}
+}
+
+func (r *Room) schedule() {
+	if r.state.Playing {
+		r.songEnd.Reset(max(0, r.state.Remaining(time.Now())))
+	} else {
+		r.songEnd.Stop()
+	}
+}
+
+func (r *Room) notify() {
+	for watcher := range r.watchers {
+		select {
+		case watcher <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (r *Room) observe(l *listener) (State, int, *request) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	wish := l.request
+	l.request = nil
+	return r.state.clone(), r.epoch, wish
+}
+
+func (r *Room) statusOf(l *listener) Status {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return l.status
+}
+
+func (r *Room) setStatus(l *listener, status Status, drift time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if l.status != status || l.drift != drift {
+		l.status, l.drift = status, drift
+		r.notify()
+	}
+}
+
+func (r *Room) setDevice(l *listener, name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if l.device != name {
+		l.device = name
+		r.notify()
+	}
+}
+
+func (r *Room) add(ctx context.Context, person Person, player Player, wish *request) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	ctx, stop := context.WithCancel(ctx)
+	l := &listener{
+		person: person, room: r, player: player, log: r.log.With("listener", person.ID),
+		stop: stop, done: make(chan struct{}), wake: make(chan struct{}, 1),
+		status: StatusReady, request: wish, epoch: -1, lead: initialLead,
+	}
+	r.listeners = append(r.listeners, l)
+	r.notify()
+	go l.run(ctx)
+}
+
+// remove returns the listener after its goroutine has ended.
+func (r *Room) remove(personID string) *listener {
+	r.mu.Lock()
+	index := slices.IndexFunc(r.listeners, func(l *listener) bool { return l.person.ID == personID })
+	if index < 0 {
+		r.mu.Unlock()
+		return nil
+	}
+	l := r.listeners[index]
+	r.listeners = slices.Delete(r.listeners, index, index+1)
+	r.notify()
+	r.mu.Unlock()
+
+	l.stop()
+	<-l.done
+	return l
+}
+
+func (r *Room) empty() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.listeners) == 0
+}

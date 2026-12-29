@@ -1,0 +1,144 @@
+package room
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"log/slog"
+	"sync"
+	"time"
+)
+
+const (
+	codeLength = 10
+	idleLimit  = 30 * 24 * time.Hour
+)
+
+var ErrUnknownRoom = errors.New("this room does not exist")
+
+// Stored is a room as the database knows it.
+type Stored struct {
+	Code    string
+	State   State
+	Members []Person
+}
+
+type Store interface {
+	CreateRoom(ctx context.Context, code string) error
+	SaveRoom(ctx context.Context, code string, state State) error
+	Rooms(ctx context.Context) ([]Stored, error)
+	DeleteIdleRooms(ctx context.Context, before time.Time) error
+	SaveMember(ctx context.Context, personID, code string) error
+	DeleteMember(ctx context.Context, personID string) error
+}
+
+// Manager knows all rooms and who is in them.
+type Manager struct {
+	ctx     context.Context
+	store   Store
+	players func(personID string) Player
+	log     *slog.Logger
+
+	mu     sync.Mutex
+	rooms  map[string]*Room
+	roomOf map[string]*Room
+}
+
+// Open continues all rooms where they would be now. The Spotify apps kept
+// playing while the server was down, so there is nothing to catch up.
+func Open(ctx context.Context, store Store, players func(personID string) Player, log *slog.Logger) (*Manager, error) {
+	if err := store.DeleteIdleRooms(ctx, time.Now().Add(-idleLimit)); err != nil {
+		return nil, err
+	}
+	stored, err := store.Rooms(ctx)
+	if err != nil {
+		return nil, err
+	}
+	m := &Manager{ctx: ctx, store: store, players: players, log: log, rooms: map[string]*Room{}, roomOf: map[string]*Room{}}
+	for _, entry := range stored {
+		r := newRoom(entry.Code, entry.State, store.SaveRoom, log)
+		m.rooms[entry.Code] = r
+		for _, person := range entry.Members {
+			m.roomOf[person.ID] = r
+			r.add(ctx, person, players(person.ID), nil)
+		}
+	}
+	return m, nil
+}
+
+func (m *Manager) RoomOf(personID string) (*Room, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.roomOf[personID]
+	return r, ok
+}
+
+func (m *Manager) Create(ctx context.Context, person Person) (*Room, error) {
+	code := rand.Text()[:codeLength]
+	if err := m.store.CreateRoom(ctx, code); err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	m.rooms[code] = newRoom(code, State{}, m.store.SaveRoom, m.log)
+	m.mu.Unlock()
+	return m.Join(ctx, person, code)
+}
+
+// Join also leaves the previous room, because nobody can follow two rooms.
+func (m *Manager) Join(ctx context.Context, person Person, code string) (*Room, error) {
+	m.mu.Lock()
+	r, previous := m.rooms[code], m.roomOf[person.ID]
+	m.mu.Unlock()
+	switch {
+	case r == nil:
+		return nil, ErrUnknownRoom
+	case r == previous:
+		return r, nil
+	case previous != nil:
+		if err := m.Leave(ctx, person.ID); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := m.store.SaveMember(ctx, person.ID, code); err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.roomOf[person.ID] == nil {
+		m.roomOf[person.ID] = r
+		r.add(m.ctx, person, m.players(person.ID), &request{})
+	}
+	return r, nil
+}
+
+// Leave stops the music of this person. The last one to leave pauses the room.
+func (m *Manager) Leave(ctx context.Context, personID string) error {
+	if err := m.store.DeleteMember(ctx, personID); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	r := m.roomOf[personID]
+	delete(m.roomOf, personID)
+	m.mu.Unlock()
+	if r == nil {
+		return nil
+	}
+
+	if l := r.remove(personID); l != nil && l.following {
+		if err := l.player.Pause(ctx); err != nil {
+			l.log.Warn("could not pause after leaving", "error", err)
+		}
+	}
+	if r.empty() {
+		return r.Pause(ctx)
+	}
+	return nil
+}
+
+// Returned continues after a new login, which solves an expired one.
+func (m *Manager) Returned(personID string) {
+	if r, ok := m.RoomOf(personID); ok {
+		r.Rejoin(personID, "")
+	}
+}

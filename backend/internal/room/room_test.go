@@ -1,0 +1,433 @@
+package room
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/ThePeat94/spotify-sync/internal/fakespotify"
+	"github.com/ThePeat94/spotify-sync/internal/spotify"
+)
+
+type memoryStore struct {
+	mu    sync.Mutex
+	rooms map[string]Stored
+	fail  error
+}
+
+func (m *memoryStore) CreateRoom(_ context.Context, code string) error {
+	return m.SaveRoom(nil, code, State{})
+}
+
+func (m *memoryStore) SaveRoom(_ context.Context, code string, state State) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.fail == nil {
+		m.rooms[code] = Stored{Code: code, State: state, Members: m.rooms[code].Members}
+	}
+	return m.fail
+}
+
+func (m *memoryStore) Rooms(context.Context) (rooms []Stored, err error) {
+	for _, room := range m.rooms {
+		rooms = append(rooms, room)
+	}
+	return rooms, nil
+}
+
+func (m *memoryStore) SaveMember(_ context.Context, id, code string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	room := m.rooms[code]
+	room.Members = append(room.Members, Person{ID: id})
+	m.rooms[code] = room
+	return nil
+}
+
+func (m *memoryStore) DeleteIdleRooms(context.Context, time.Time) error { return nil }
+func (m *memoryStore) DeleteMember(context.Context, string) error       { return nil }
+
+// party is a room with simulated Spotify apps. It runs in virtual time, so an
+// evening of music takes milliseconds.
+type party struct {
+	*testing.T
+	ctx     context.Context
+	store   *memoryStore
+	manager *Manager
+	room    *Room
+	players map[string]*fakespotify.Player
+}
+
+var phone = spotify.Device{ID: "phone", Name: "Phone", Type: "Smartphone"}
+
+func startParty(t *testing.T, names ...string) *party {
+	ctx, stop := context.WithCancel(context.Background())
+	t.Cleanup(stop)
+	p := &party{T: t, ctx: ctx, store: &memoryStore{rooms: map[string]Stored{}}, players: map[string]*fakespotify.Player{}}
+	for i, name := range names {
+		p.players[name] = &fakespotify.Player{Latency: time.Duration(200+500*i) * time.Millisecond, Lookup: lookup}
+		p.players[name].Open(phone, true)
+	}
+	p.open()
+	var err error
+	if p.room, err = p.manager.Create(ctx, Person{ID: names[0]}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names[1:] {
+		if _, err := p.manager.Join(ctx, Person{ID: name}, p.room.Code); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return p
+}
+
+func (p *party) open() {
+	var err error
+	p.manager, err = Open(p.ctx, p.store, func(id string) Player { return p.players[id] }, slog.New(slog.DiscardHandler))
+	p.must(err)
+}
+
+// lookup gives every song a length of three minutes.
+func lookup(uri string) spotify.Track {
+	id := strings.TrimPrefix(uri, "spotify:track:")
+	return song(id, 3*time.Minute).Track
+}
+
+func (p *party) must(err error) {
+	p.Helper()
+	if err != nil {
+		p.Fatal(err)
+	}
+}
+
+func (p *party) add(ids ...string) {
+	p.Helper()
+	var tracks []spotify.Track
+	for _, id := range ids {
+		tracks = append(tracks, lookup("spotify:track:"+id))
+	}
+	_, err := p.room.Add(p.ctx, "ada", tracks)
+	p.must(err)
+}
+
+func (p *party) play()                 { p.Helper(); p.must(p.room.Play(p.ctx, "ada")) }
+func (p *party) after(d time.Duration) { time.Sleep(d); synctest.Wait() }
+
+func (p *party) itemID(trackID string) string {
+	for _, item := range p.room.Snapshot().Queue {
+		if item.Track.ID == trackID {
+			return item.ID
+		}
+	}
+	return ""
+}
+
+func (p *party) status(name string) Status {
+	for _, l := range p.room.Snapshot().Listeners {
+		if l.ID == name {
+			return l.Status
+		}
+	}
+	return ""
+}
+
+func (p *party) wantStatus(name string, want Status) {
+	p.Helper()
+	if got := p.status(name); got != want {
+		p.Errorf("%s is %s, want %s", name, got, want)
+	}
+}
+
+// wantTogether checks what really comes out of the simulated apps.
+func (p *party) wantTogether(song string, within time.Duration, names ...string) {
+	p.Helper()
+	snapshot := p.room.Snapshot()
+	if len(snapshot.Queue) == 0 || snapshot.Queue[0].Track.ID != song {
+		p.Fatalf("the room does not play %s: %+v", song, snapshot.Queue)
+	}
+	for _, name := range names {
+		seen, err := p.players[name].Playback(p.ctx)
+		p.must(err)
+		if seen == nil || !seen.Playing || seen.Track.ID != song {
+			p.Errorf("%s does not hear %s: %+v", name, song, seen)
+		} else if drift := seen.Position - snapshot.Position; drift.Abs() > within {
+			p.Errorf("%s is off by %s", name, drift)
+		}
+	}
+}
+
+func (p *party) wantPaused(name string) {
+	p.Helper()
+	if seen, _ := p.players[name].Playback(p.ctx); seen != nil && seen.Playing {
+		p.Errorf("%s still hears %s", name, seen.Track.Title)
+	}
+}
+
+func inBubble(t *testing.T, names []string, scenario func(p *party)) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) { scenario(startParty(t, names...)) })
+}
+
+func TestSongsFollowEachOtherWithoutCommands(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a", "b", "c", "d")
+		p.play()
+		p.after(30 * time.Second)
+		p.wantTogether("a", time.Second, "ada", "ben")
+		p.wantStatus("ada", StatusInSync)
+		p.wantStatus("ben", StatusInSync)
+		for _, player := range p.players {
+			player.Commands()
+		}
+
+		p.after(3 * time.Minute)
+		p.wantTogether("b", time.Second, "ada", "ben")
+		p.after(6 * time.Minute)
+		p.wantTogether("d", time.Second, "ada", "ben")
+		for name, player := range p.players {
+			if commands := player.Commands(); len(commands) != 0 {
+				t.Errorf("%s was interrupted by %v", name, commands)
+			}
+		}
+	})
+}
+
+func TestSlowAppsAreAlignedByStartingThemEarlier(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.players["ben"].Latency = 2 * time.Second
+		p.add("a", "b", "c", "d")
+		p.play()
+		for _, next := range []string{"a", "b", "c"} {
+			p.after(30 * time.Second)
+			p.must(p.room.Skip(p.ctx, p.itemID(next)))
+		}
+		p.after(30 * time.Second)
+		p.wantTogether("d", 500*time.Millisecond, "ada", "ben")
+	})
+}
+
+func TestPausingInSpotifyOnlyAffectsOnePerson(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a", "b", "c")
+		p.play()
+		p.after(30 * time.Second)
+		p.players["ben"].PressPause()
+		p.after(30 * time.Second)
+		p.wantStatus("ben", StatusPaused)
+		p.wantPaused("ben")
+		p.wantTogether("a", time.Second, "ada")
+
+		p.after(3 * time.Minute)
+		p.wantPaused("ben")
+		p.players["ben"].PressPlay()
+		p.after(30 * time.Second)
+		p.wantTogether("b", time.Second, "ada", "ben")
+		p.wantStatus("ben", StatusInSync)
+	})
+}
+
+func TestOwnMusicIsNotReplaced(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		own := lookup("own")
+		p.add("a", "b")
+		p.play()
+		p.after(30 * time.Second)
+		p.must(p.room.Pause(p.ctx))
+		p.after(time.Second)
+		p.wantPaused("ben")
+
+		p.players["ben"].Choose(own)
+		p.play()
+		p.after(20 * time.Second)
+		p.wantStatus("ben", StatusElsewhere)
+		if seen, _ := p.players["ben"].Playback(p.ctx); seen.Track.ID != own.ID {
+			t.Errorf("ben hears %s", seen.Track.ID)
+		}
+
+		p.room.Rejoin("ben", "")
+		p.after(20 * time.Second)
+		p.wantTogether("a", time.Second, "ada", "ben")
+	})
+}
+
+func TestReopenedAppContinues(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a", "b", "c")
+		p.play()
+		p.after(30 * time.Second)
+		p.players["ben"].Close()
+		p.after(time.Minute)
+		p.wantStatus("ben", StatusNoDevice)
+
+		p.players["ben"].Open(phone, false)
+		p.after(30 * time.Second)
+		p.wantTogether("a", time.Second, "ada", "ben")
+	})
+}
+
+func TestTheOnlyDeviceIsUsedForThePersonWhoAsks(t *testing.T) {
+	inBubble(t, []string{"ada"}, func(p *party) {
+		p.players["ada"].Open(phone, false)
+		p.add("a")
+		p.play()
+		p.after(20 * time.Second)
+		p.wantTogether("a", time.Second, "ada")
+	})
+}
+
+func TestQueueChangesDoNotInterruptTheSong(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a", "b", "c")
+		p.play()
+		p.after(30 * time.Second)
+		p.players["ada"].Commands()
+
+		p.must(p.room.Remove(p.ctx, p.itemID("b")))
+		p.add("d")
+		p.must(p.room.PlayNext(p.ctx, p.itemID("d")))
+		p.after(time.Minute)
+		if commands := p.players["ada"].Commands(); len(commands) != 0 {
+			t.Errorf("interrupted by %v", commands)
+		}
+		p.after(2 * time.Minute)
+		p.wantTogether("d", time.Second, "ada", "ben")
+		p.after(3 * time.Minute)
+		p.wantTogether("c", time.Second, "ada", "ben")
+	})
+}
+
+func TestTwoPeopleSkipOneSong(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a", "b", "c")
+		p.play()
+		p.after(10 * time.Second)
+		current := p.itemID("a")
+		p.must(p.room.Skip(p.ctx, current))
+		if err := p.room.Skip(p.ctx, current); !errors.Is(err, ErrUnknownItem) {
+			t.Errorf("second skip: %v", err)
+		}
+		p.after(10 * time.Second)
+		p.wantTogether("b", time.Second, "ada", "ben")
+	})
+}
+
+func TestMusicStopsAtTheEndOfTheQueue(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a")
+		p.play()
+		p.after(4 * time.Minute)
+		p.wantPaused("ada")
+		p.wantPaused("ben")
+		p.wantStatus("ada", StatusReady)
+	})
+}
+
+func TestLargeDriftIsCorrectedOnce(t *testing.T) {
+	inBubble(t, []string{"ada"}, func(p *party) {
+		p.add("a", "b")
+		p.play()
+		p.after(30 * time.Second)
+		p.players["ada"].Commands()
+		p.players["ada"].Jump(-10 * time.Second)
+		p.after(time.Minute)
+		if commands := p.players["ada"].Commands(); !slices.Equal(commands, []string{"seek"}) {
+			t.Errorf("commands = %v", commands)
+		}
+		p.wantTogether("a", time.Second, "ada")
+	})
+}
+
+func TestShuffleIsTurnedOff(t *testing.T) {
+	inBubble(t, []string{"ada"}, func(p *party) {
+		p.players["ada"].TurnOnShuffle()
+		p.add("a", "b")
+		p.play()
+		p.after(20 * time.Second)
+		if seen, _ := p.players["ada"].Playback(p.ctx); seen.Shuffle {
+			t.Error("shuffle is still on")
+		}
+	})
+}
+
+func TestMusicSurvivesARateLimit(t *testing.T) {
+	inBubble(t, []string{"ada"}, func(p *party) {
+		p.add("a", "b", "c")
+		p.play()
+		p.after(30 * time.Second)
+		p.players["ada"].Fail(&spotify.RateLimitError{Until: time.Now().Add(4 * time.Minute)})
+		p.after(3 * time.Minute)
+		p.players["ada"].Fail(nil)
+		p.wantTogether("b", time.Second, "ada")
+		p.after(3 * time.Minute)
+		p.wantTogether("c", time.Second, "ada")
+		p.wantStatus("ada", StatusInSync)
+	})
+}
+
+func TestExpiredLoginWaitsForANewOne(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a", "b")
+		p.play()
+		p.after(30 * time.Second)
+		p.players["ben"].Fail(spotify.ErrLoginExpired)
+		p.after(30 * time.Second)
+		p.wantStatus("ben", StatusLoginExpired)
+		p.wantStatus("ada", StatusInSync)
+
+		p.players["ben"].Fail(nil)
+		p.manager.Returned("ben")
+		p.after(20 * time.Second)
+		p.wantTogether("a", time.Second, "ada", "ben")
+	})
+}
+
+func TestFailedSaveChangesNothing(t *testing.T) {
+	inBubble(t, []string{"ada"}, func(p *party) {
+		p.add("a")
+		p.store.fail = errors.New("database is down")
+		if err := p.room.Play(p.ctx, "ada"); err == nil || p.room.Snapshot().Playing {
+			t.Errorf("playing = %v, %v", p.room.Snapshot().Playing, err)
+		}
+	})
+}
+
+func TestRestartContinuesWhereTheMusicIs(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a", "b", "c")
+		p.play()
+		p.after(time.Minute)
+		code := p.room.Code
+		for _, name := range []string{"ada", "ben"} {
+			p.room.remove(name)
+		}
+		p.room.songEnd.Stop()
+		p.after(3 * time.Minute)
+
+		p.open()
+		p.room = p.manager.rooms[code]
+		p.after(20 * time.Second)
+		p.wantTogether("b", time.Second, "ada", "ben")
+	})
+}
+
+func TestLeavingStopsTheMusic(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a", "b")
+		p.play()
+		p.after(30 * time.Second)
+		p.must(p.manager.Leave(p.ctx, "ben"))
+		p.wantPaused("ben")
+		p.wantTogether("a", time.Second, "ada")
+
+		p.must(p.manager.Leave(p.ctx, "ada"))
+		if p.room.Snapshot().Playing {
+			t.Error("an empty room still plays")
+		}
+	})
+}
