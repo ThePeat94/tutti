@@ -426,11 +426,12 @@ func (l *listener) lookAtQueue(ctx context.Context, state State) {
 		l.log.Info("the queue in Spotify does not contain the loaded songs", "songs", len(queue.Next))
 		return
 	}
-	added := l.upcoming.newIn(queued)
-	if len(added) > 0 && !l.takeOverSongs(ctx, added) {
+	missing, err := l.takeOverSongs(ctx, l.upcoming.newIn(queued))
+	if err != nil {
+		l.log.Error("could not take over songs from Spotify", "error", err)
 		return // the next look finds them again
 	}
-	if l.upcoming.setQueued(queued) {
+	if l.upcoming.setQueued(queued, missing) {
 		l.room.saveQueued(ctx, l)
 	}
 }
@@ -444,14 +445,19 @@ func (l *listener) comesNext(ctx context.Context, item Item) bool {
 	})
 }
 
-func (l *listener) takeOverSongs(ctx context.Context, tracks []spotify.Track) bool {
+// takeOverSongs returns the songs that do not fit yet.
+func (l *listener) takeOverSongs(ctx context.Context, tracks []spotify.Track) (missing []spotify.Track, err error) {
+	if len(tracks) == 0 {
+		return nil, nil
+	}
 	added, err := l.room.addFromSpotify(ctx, l.person.ID, tracks)
 	if err != nil && !errors.Is(err, ErrQueueFull) {
-		l.log.Error("could not take over songs from Spotify", "error", err)
-		return false
+		return tracks, err
 	}
-	l.log.Info("took over songs from Spotify", "found", len(tracks), "added", added)
-	return true
+	if added > 0 {
+		l.log.Info("took over songs from Spotify", "found", len(tracks), "added", added)
+	}
+	return tracks[added:], nil
 }
 
 // check compares the Spotify app with the room and corrects it if necessary.
@@ -507,7 +513,9 @@ func (l *listener) check(ctx context.Context, state State, epoch int) time.Durat
 		l.nextCheck = time.Now().Add(boundaryRetry)
 	case queuedByUser, restart:
 		if result == queuedByUser && seen.Track.ID != "" && l.attempts == 0 && l.comesNext(ctx, state.Queue[0]) {
-			l.takeOverSongs(ctx, []spotify.Track{seen.Track})
+			if _, err := l.takeOverSongs(ctx, []spotify.Track{seen.Track}); err != nil {
+				l.log.Error("could not take over a song from Spotify", "error", err)
+			}
 		}
 		if l.attempts++; l.attempts <= maxAttempts {
 			return l.start(ctx, state, epoch)

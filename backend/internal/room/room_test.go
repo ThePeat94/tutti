@@ -551,6 +551,32 @@ func TestALongQueueInSpotifyDoesNotDisturbTheRoom(t *testing.T) {
 	})
 }
 
+func TestSongsQueuedInSpotifyWaitForSpace(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a", "b", "c", "d", "e", "f", "g", "h")
+		var many []spotify.Track
+		for i := range maxSongs {
+			many = append(many, lookup(fmt.Sprint(i)))
+		}
+		_, err := p.room.Add(p.ctx, "ben", many)
+		p.must(err)
+		p.play()
+		p.after(30 * time.Second)
+		p.players["ben"].AddToQueue(lookup("x"))
+		p.after(30 * time.Second)
+		if p.itemID("x") != "" {
+			t.Error("the queue holds more than it should")
+		}
+
+		p.must(p.room.Clear(p.ctx, "ben"))
+		p.after(30 * time.Second)
+		if got := p.order(); got != "a x b c d e f g h" {
+			t.Errorf("queue = %s", got)
+		}
+		p.wantHeard("a x b c", 10*time.Minute, "ada", "ben")
+	})
+}
+
 func TestARestartDoesNotAddTheSameSongsAgain(t *testing.T) {
 	inBubble(t, []string{"ada", "ben"}, func(p *party) {
 		p.add("a", "b", "c")

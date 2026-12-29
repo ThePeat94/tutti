@@ -301,7 +301,7 @@ func (r *Room) setDevice(l *listener, name string) {
 func (r *Room) saveQueued(ctx context.Context, l *listener) {
 	ctx, cancel := context.WithTimeout(ctx, saveTimeout)
 	defer cancel()
-	if err := r.store.SaveQueued(ctx, l.person.ID, l.upcoming.queued); err != nil {
+	if err := r.store.SaveQueued(ctx, l.person.ID, l.upcoming.taken()); err != nil {
 		l.log.Error("could not save the queue of the Spotify app", "error", err)
 	}
 }

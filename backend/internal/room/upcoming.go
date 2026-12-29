@@ -12,7 +12,8 @@ type upcoming struct {
 	current Item
 	loaded  []Item
 	index   int      // of the last song that came from the list
-	queued  []string // URIs, all of them are in the queue of the room already
+	queued  []string // URIs
+	missing []string // the queued ones that did not fit into the queue of the room
 	played  string   // the last one that left queued, until a look confirms it
 	hidden  bool     // our list is not in sight, so something else comes next
 }
@@ -52,6 +53,7 @@ func (u *upcoming) advance(item Item) (fromQueue bool) {
 	u.current = item
 	if len(u.queued) > 0 {
 		u.played, u.queued = u.queued[0], u.queued[1:]
+		u.missing = without(u.missing, u.played)
 		return true
 	}
 	u.index++
@@ -110,13 +112,22 @@ func (u *upcoming) startsWithQueued(queue []spotify.Track) bool {
 	return true
 }
 
-// newIn returns the songs that were not queued at the last look.
+// taken returns the queued songs that the queue of the room has got.
+func (u *upcoming) taken() []string {
+	uris := slices.Clone(u.queued)
+	for _, uri := range u.missing {
+		uris = without(uris, uri)
+	}
+	return uris
+}
+
+// newIn returns the songs that the room has not got yet.
 func (u *upcoming) newIn(queued []spotify.Track) []spotify.Track {
-	known := append(slices.Clone(u.queued), u.played)
+	known := append(u.taken(), u.played)
 	var added []spotify.Track
 	for _, track := range queued {
-		if index := slices.Index(known, track.URI); index >= 0 {
-			known = slices.Delete(known, index, index+1)
+		if slices.Contains(known, track.URI) {
+			known = without(known, track.URI)
 		} else if track.ID != "" {
 			added = append(added, track)
 		}
@@ -124,12 +135,24 @@ func (u *upcoming) newIn(queued []spotify.Track) []spotify.Track {
 	return added
 }
 
-func (u *upcoming) setQueued(queued []spotify.Track) (changed bool) {
-	uris := make([]string, len(queued))
-	for i, track := range queued {
+func (u *upcoming) setQueued(queued, missing []spotify.Track) (changed bool) {
+	before := u.taken()
+	u.queued, u.missing, u.played = urisOf(queued), urisOf(missing), ""
+	return !slices.Equal(u.taken(), before)
+}
+
+func urisOf(tracks []spotify.Track) []string {
+	uris := make([]string, len(tracks))
+	for i, track := range tracks {
 		uris[i] = track.URI
 	}
-	changed = !slices.Equal(uris, u.queued)
-	u.queued, u.played = uris, ""
-	return changed
+	return uris
+}
+
+// without removes a song once, because someone may have queued it twice.
+func without(uris []string, uri string) []string {
+	if index := slices.Index(uris, uri); index >= 0 {
+		return slices.Concat(uris[:index], uris[index+1:])
+	}
+	return uris
 }
