@@ -18,7 +18,7 @@ const (
 	pageSize     = 50 // the maximum of Spotify
 	maxPlaylists = 200
 
-	maxShuffledPages = 10
+	maxContextPages = 10
 
 	// LikedSongs is the ID of the playlist that Spotify calls "Liked Songs".
 	LikedSongs = "liked"
@@ -254,7 +254,7 @@ func (s *Session) ShuffledTracks(ctx context.Context, id string) ([]Track, error
 		offsets = append(offsets, offset)
 	}
 	rand.Shuffle(len(offsets), func(i, j int) { offsets[i], offsets[j] = offsets[j], offsets[i] })
-	offsets = offsets[:min(len(offsets), maxShuffledPages-1)]
+	offsets = offsets[:min(len(offsets), maxContextPages-1)]
 
 	pages, failures := make([]Page, len(offsets)), make([]error, len(offsets))
 	var loading sync.WaitGroup
@@ -271,6 +271,47 @@ func (s *Session) ShuffledTracks(ctx context.Context, id string) ([]Track, error
 	}
 	rand.Shuffle(len(tracks), func(i, j int) { tracks[i], tracks[j] = tracks[j], tracks[i] })
 	return tracks, nil
+}
+
+// ContextTracks returns what follows a song in the playlist that an app plays,
+// or any songs of it if the app plays them in a random order. Other contexts,
+// like albums and artists, have no songs here.
+func (s *Session) ContextTracks(ctx context.Context, uri string, after Track, shuffled bool, limit int) ([]Track, error) {
+	id, ok := playlistID(uri)
+	if !ok {
+		return nil, nil
+	}
+	if shuffled {
+		tracks, err := s.ShuffledTracks(ctx, id)
+		return tracks[:min(len(tracks), limit)], err
+	}
+	for offset := 0; offset < maxContextPages*pageSize; offset += pageSize {
+		page, err := s.PlaylistPage(ctx, id, offset)
+		if err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(page.Tracks, func(track Track) bool { return track.ID == after.ID }) {
+			tracks, err := s.PlaylistTracks(ctx, id, offset, after.ID, limit+1)
+			return tracks[min(len(tracks), 1):], err
+		}
+		if page.Next == 0 {
+			break
+		}
+	}
+	return nil, nil
+}
+
+func playlistID(uri string) (id string, ok bool) {
+	parts := strings.Split(uri, ":")
+	switch last := len(parts) - 1; {
+	case last < 1:
+		return "", false
+	case slices.Contains(parts, "collection"):
+		return LikedSongs, true
+	case parts[last-1] == "playlist":
+		return parts[last], true
+	}
+	return "", false
 }
 
 func pageQuery(offset int) url.Values {

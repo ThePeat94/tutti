@@ -64,6 +64,23 @@ func TestPlaybackWithoutActiveDeviceIsNil(t *testing.T) {
 	}
 }
 
+func TestPlaybackNamesThePlaylist(t *testing.T) {
+	body := `{"device":{"id":"phone","name":"Phone"},"is_playing":true,"progress_ms":1000,"shuffle_state":true,"repeat_state":"context",%s}`
+	song := `"context":{"uri":"spotify:playlist:mix"},"item":{"id":"1","uri":"spotify:track:1","type":"track","name":"One","duration_ms":1000}`
+	podcast := `"context":null,"item":{"id":"2","uri":"spotify:episode:2","type":"episode","name":"Podcast","duration_ms":1000}`
+	answer := ""
+	session, _ := serve(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprintf(w, body, answer) })
+
+	answer = song
+	if seen, err := session.Playback(t.Context()); err != nil || seen.Context != "spotify:playlist:mix" || seen.Track.ID != "1" || !seen.Shuffle || !seen.Repeat {
+		t.Errorf("song: %+v, %v", seen, err)
+	}
+	answer = podcast
+	if seen, err := session.Playback(t.Context()); err != nil || seen.Context != "" || seen.Track.ID != "" || !seen.Playing {
+		t.Errorf("podcast: %+v, %v", seen, err)
+	}
+}
+
 func TestQueueMarksWhatIsNotASong(t *testing.T) {
 	session, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method+r.URL.Path != "GET/me/player/queue" {
@@ -226,6 +243,44 @@ func TestPlaylistTracksBeginWithASong(t *testing.T) {
 	}
 }
 
+func TestContextTracksGoOnAfterASong(t *testing.T) {
+	session, requests := longPlaylist(t, 400)
+	tracks, err := session.ContextTracks(t.Context(), "spotify:playlist:mix", Track{ID: "130"}, false, 100)
+	if err != nil || len(tracks) != 100 || tracks[0].ID != "131" || tracks[99].ID != "230" {
+		t.Errorf("%d tracks from %+v, %v", len(tracks), tracks[:min(1, len(tracks))], err)
+	}
+	if tracks, err = session.ContextTracks(t.Context(), "spotify:playlist:mix", Track{ID: "399"}, false, 100); err != nil || len(tracks) != 0 {
+		t.Errorf("after the last song: %d tracks, %v", len(tracks), err)
+	}
+	if tracks, err = session.ContextTracks(t.Context(), "spotify:playlist:mix", Track{ID: "unknown"}, false, 100); err != nil || len(tracks) != 0 {
+		t.Errorf("after an unknown song: %d tracks, %v", len(tracks), err)
+	}
+	if tracks, err = session.ContextTracks(t.Context(), "spotify:playlist:mix", Track{ID: "1"}, true, 100); err != nil || len(tracks) != 100 {
+		t.Errorf("in a random order: %d tracks, %v", len(tracks), err)
+	}
+	requests.Store(0)
+	for _, uri := range []string{"", "spotify:album:1", "spotify:artist:1"} {
+		if tracks, err := session.ContextTracks(t.Context(), uri, Track{ID: "1"}, false, 100); err != nil || len(tracks) != 0 || requests.Load() != 0 {
+			t.Errorf("%q: %d tracks, %d requests, %v", uri, len(tracks), requests.Load(), err)
+		}
+	}
+}
+
+func TestPlaylistID(t *testing.T) {
+	for uri, want := range map[string]string{
+		"spotify:playlist:mix":          "mix",
+		"spotify:user:ada:playlist:mix": "mix",
+		"spotify:user:ada:collection":   LikedSongs,
+		"spotify:collection:tracks":     LikedSongs,
+		"spotify:album:1":               "",
+		"nonsense":                      "",
+	} {
+		if id, ok := playlistID(uri); id != want || ok != (want != "") {
+			t.Errorf("%s = %q, %v", uri, id, ok)
+		}
+	}
+}
+
 func TestShuffledTracksReachTheEndOfALongPlaylist(t *testing.T) {
 	session, _ := longPlaylist(t, 120)
 	tracks, err := session.ShuffledTracks(t.Context(), "mix")
@@ -240,8 +295,8 @@ func TestShuffledTracksReachTheEndOfALongPlaylist(t *testing.T) {
 
 	session, requests := longPlaylist(t, 5000)
 	tracks, err = session.ShuffledTracks(t.Context(), "mix")
-	beyond := slices.ContainsFunc(tracks, func(track Track) bool { return place(track) >= maxShuffledPages*pageSize })
-	if got := requests.Load(); err != nil || len(tracks) != maxShuffledPages*pageSize || got != maxShuffledPages || !beyond {
+	beyond := slices.ContainsFunc(tracks, func(track Track) bool { return place(track) >= maxContextPages*pageSize })
+	if got := requests.Load(); err != nil || len(tracks) != maxContextPages*pageSize || got != maxContextPages || !beyond {
 		t.Errorf("%d tracks after %d requests, some from the end: %v, %v", len(tracks), got, beyond, err)
 	}
 }

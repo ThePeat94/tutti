@@ -25,6 +25,7 @@ type Playback struct {
 	Position time.Duration
 	Shuffle  bool
 	Repeat   bool
+	Context  string // the playlist or album the song comes from, empty for our own lists
 }
 
 type deviceBody struct {
@@ -41,6 +42,9 @@ func (s *Session) Playback(ctx context.Context) (*Playback, error) {
 		Item       *trackBody  `json:"item"`
 		Shuffle    bool        `json:"shuffle_state"`
 		Repeat     string      `json:"repeat_state"`
+		Context    *struct {
+			URI string `json:"uri"`
+		} `json:"context"`
 	}
 	sent := time.Now()
 	if err := s.call(ctx, http.MethodGet, "/me/player", nil, nil, &body); err != nil {
@@ -58,8 +62,13 @@ func (s *Session) Playback(ctx context.Context) (*Playback, error) {
 		Shuffle:  body.Shuffle,
 		Repeat:   body.Repeat != "" && body.Repeat != "off",
 	}
+	if body.Context != nil {
+		playback.Context = body.Context.URI
+	}
 	if body.Item != nil {
-		playback.Track = body.Item.track()
+		if playback.Track = body.Item.track(); !body.Item.playable() {
+			playback.Track.ID = "" // a podcast or a local file
+		}
 		if body.Item.LinkedFrom != nil {
 			playback.LinkedTo = body.Item.LinkedFrom.URI
 		}
@@ -159,6 +168,10 @@ func (s *Session) Seek(ctx context.Context, position time.Duration) error {
 func (s *Session) PlayInOrder(ctx context.Context) error {
 	return errors.Join(
 		s.call(ctx, http.MethodPut, "/me/player/shuffle", url.Values{"state": {"false"}}, nil, nil),
-		s.call(ctx, http.MethodPut, "/me/player/repeat", url.Values{"state": {"off"}}, nil, nil),
+		s.StopRepeating(ctx),
 	)
+}
+
+func (s *Session) StopRepeating(ctx context.Context) error {
+	return s.call(ctx, http.MethodPut, "/me/player/repeat", url.Values{"state": {"off"}}, nil, nil)
 }
