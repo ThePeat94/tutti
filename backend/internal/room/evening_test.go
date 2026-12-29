@@ -47,6 +47,9 @@ func randomEvening(p *party, seed uint64) {
 		}
 		add(name)
 	}
+	for i := 0; i < len(songs); i += 8 {
+		p.players["ben"].Missing = append(p.players["ben"].Missing, songs[i].ID)
+	}
 	p.play()
 
 	var history []string
@@ -77,7 +80,11 @@ func randomEvening(p *party, seed uint64) {
 		}
 	}
 
-	for range 80 {
+	for step := range 80 {
+		if step == 40 {
+			p.restart(5 * time.Second)
+			p.after(time.Second)
+		}
 		name := names[random.IntN(len(names))]
 		app := p.players[name]
 		queue := p.room.Snapshot().Queue
@@ -131,6 +138,7 @@ func randomEvening(p *party, seed uint64) {
 		watch(time.Duration(random.IntN(45)) * time.Second)
 	}
 
+	p.players["ben"].Missing = nil
 	for _, name := range names {
 		add(name)
 		p.players[name].Open(phone, true)
