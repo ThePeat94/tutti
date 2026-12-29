@@ -179,6 +179,16 @@ func (r *Room) Rejoin(personID, deviceID string) {
 	r.requestLocked(personID, deviceID)
 }
 
+func (r *Room) loggedIn(personID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, l := range r.listeners {
+		if l.person.ID == personID && slices.Contains([]Status{StatusLoginExpired, StatusNotAllowed, StatusNoPremium}, l.status) {
+			r.requestLocked(personID, "")
+		}
+	}
+}
+
 func (r *Room) requestLocked(personID, deviceID string) {
 	for _, l := range r.listeners {
 		if l.person.ID == personID {

@@ -317,6 +317,22 @@ func TestOwnMusicIsNotReplaced(t *testing.T) {
 	})
 }
 
+func TestAnOldWishDoesNotReplaceOwnMusic(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.players["ben"].Choose(lookup("own"))
+		p.add("a", "b")
+		p.after(2 * time.Minute) // since ben has joined
+		p.play()
+		p.after(10 * time.Second)
+		p.wantStatus("ben", StatusElsewhere)
+
+		p.manager.Returned("ben") // logged in on one more device
+		p.after(10 * time.Second)
+		p.wantStatus("ben", StatusElsewhere)
+		p.wantTogether("a", time.Second, "ada")
+	})
+}
+
 func TestReopenedAppContinues(t *testing.T) {
 	inBubble(t, []string{"ada", "ben"}, func(p *party) {
 		p.add("a", "b", "c")

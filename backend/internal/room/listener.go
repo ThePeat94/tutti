@@ -22,6 +22,7 @@ const (
 	maxBackoff     = time.Minute
 	giveUpAfter    = 10 * time.Minute // without a Spotify app
 	awayLimit      = 3 * time.Hour
+	wishLasts      = time.Minute
 	maxAttempts    = 3
 	maxLoaded      = 50
 	initialLead    = 500 * time.Millisecond
@@ -104,7 +105,8 @@ type listener struct {
 	ahead       time.Duration             // how far the app was ahead of the room when last seen
 	following   bool                      // Spotify plays because of us
 	confirmed   bool
-	eager       bool // the person asked for music, so it may replace their own
+	eager       bool // the person asked for music and has not got it yet
+	wishedAt    time.Time
 	unsure      bool // whether the person still listens, so a paused app stays paused
 	away        bool
 	awaySince   time.Time
@@ -140,6 +142,7 @@ func (l *listener) step(ctx context.Context) time.Duration {
 	state, epoch, wish := l.room.observe(l)
 	if wish != nil {
 		l.away, l.eager, l.unsure, l.epoch = false, true, false, -1
+		l.wishedAt = time.Now()
 		l.attempts, l.corrections, l.failures = 0, 0, 0
 		l.lostSince, l.retryAt = time.Time{}, time.Time{}
 		if wish.deviceID != "" {
@@ -272,7 +275,7 @@ func (l *listener) takeOver(ctx context.Context, state State, epoch int) time.Du
 	unsure := l.unsure
 	l.unsure = false
 	switch playing := seen != nil && seen.Playing; {
-	case l.eager:
+	case l.eager && time.Since(l.wishedAt) < wishLasts:
 	case playing && !playsAny(seen, state.Queue):
 		// Pressing play must not replace what someone else is listening to.
 		return l.stepAway(StatusElsewhere)
@@ -502,7 +505,7 @@ func (l *listener) check(ctx context.Context, state State, epoch int) time.Durat
 
 // stepAway leaves the Spotify app alone until the person returns.
 func (l *listener) stepAway(status Status) time.Duration {
-	l.away, l.awaySince, l.following, l.epoch = true, time.Now(), false, -1
+	l.away, l.awaySince, l.following, l.eager, l.epoch = true, time.Now(), false, false, -1
 	if status == StatusElsewhere {
 		l.upcoming.forget() // replaced by their own music
 	}

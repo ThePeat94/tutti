@@ -160,9 +160,10 @@ func (m *Manager) Leave(ctx context.Context, personID string) error {
 	return r.Clear(ctx, personID)
 }
 
-// Returned continues after a new login, which solves an expired one.
+// Returned continues after a new login if the old one was the problem. A login
+// on one more device changes nothing.
 func (m *Manager) Returned(personID string) {
 	if r, ok := m.RoomOf(personID); ok {
-		r.Rejoin(personID, "")
+		r.loggedIn(personID)
 	}
 }
