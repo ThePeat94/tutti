@@ -224,14 +224,22 @@ func (s *server) loadTracks(ctx context.Context, session *spotify.Session, ids [
 	return tracks, nil
 }
 
-func (s *server) removeFromQueue(w http.ResponseWriter, r *http.Request, _ store.User, current *room.Room) {
-	s.done(w, current.Remove(r.Context(), r.PathValue("item")))
+func (s *server) clearQueue(w http.ResponseWriter, r *http.Request, user store.User, current *room.Room) {
+	s.done(w, current.Clear(r.Context(), user.ID))
+}
+
+func (s *server) removeFromQueue(w http.ResponseWriter, r *http.Request, user store.User, current *room.Room) {
+	s.done(w, current.Remove(r.Context(), user.ID, r.PathValue("item")))
 }
 
 func (s *server) shuffle(w http.ResponseWriter, r *http.Request, user store.User, current *room.Room) {
 	s.done(w, current.Shuffle(r.Context(), user.ID))
 }
 
-func (s *server) moveToTop(w http.ResponseWriter, r *http.Request, user store.User, current *room.Room) {
-	s.done(w, current.MoveToTop(r.Context(), user.ID, r.PathValue("item")))
+func (s *server) moveInQueue(w http.ResponseWriter, r *http.Request, user store.User, current *room.Room) {
+	if body, ok := readJSON[struct {
+		Position int `json:"position"`
+	}](w, r); ok {
+		s.done(w, current.Move(r.Context(), user.ID, r.PathValue("item"), body.Position))
+	}
 }

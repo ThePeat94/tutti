@@ -82,15 +82,25 @@ func TestQueueCanBeChanged(t *testing.T) {
 		return strings.Join(ids, " ")
 	}
 	queue := ada.waitFor(code, func(roomBody) bool { return true }).Queue
-	ada.send("POST", room+"/queue/"+queue[2].ItemID+"/top", nil, http.StatusNoContent)
+	ada.send("POST", room+"/queue/"+queue[2].ItemID+"/move", map[string]int{"position": 0}, http.StatusNoContent)
 	if got := titles(); got != "demo1 demo3 demo2" {
 		t.Errorf("queue = %s", got)
 	}
 	ada.send("DELETE", room+"/queue/"+queue[1].ItemID, nil, http.StatusNoContent)
 	ada.send("DELETE", room+"/queue/"+queue[1].ItemID, nil, http.StatusConflict)
+
+	ben := a.login("ben")
+	ben.send("POST", room+"/join", nil, http.StatusNoContent)
+	ben.send("DELETE", room+"/queue/"+queue[2].ItemID, nil, http.StatusConflict)
+	ben.send("DELETE", room+"/queue", nil, http.StatusNoContent)
 	ada.send("POST", room+"/skip", map[string]string{"itemId": queue[0].ItemID}, http.StatusNoContent)
 	if got := titles(); got != "demo3" {
 		t.Errorf("queue = %s", got)
+	}
+	ada.send("POST", room+"/queue", map[string]any{"trackIds": []string{"demo1", "demo2"}}, http.StatusOK)
+	ada.send("DELETE", room+"/queue", nil, http.StatusNoContent)
+	if got := titles(); got != "demo3" {
+		t.Errorf("after clearing the queue = %s", got)
 	}
 }
 

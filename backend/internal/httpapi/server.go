@@ -58,8 +58,9 @@ func NewHandler(deps Dependencies) http.Handler {
 	mux.HandleFunc("POST /api/rooms/{code}/rejoin", s.inRoom(s.rejoin))
 	mux.HandleFunc("POST /api/rooms/{code}/queue", s.inRoom(s.addToQueue))
 	mux.HandleFunc("POST /api/rooms/{code}/queue/shuffle", s.inRoom(s.shuffle))
+	mux.HandleFunc("DELETE /api/rooms/{code}/queue", s.inRoom(s.clearQueue))
 	mux.HandleFunc("DELETE /api/rooms/{code}/queue/{item}", s.inRoom(s.removeFromQueue))
-	mux.HandleFunc("POST /api/rooms/{code}/queue/{item}/top", s.inRoom(s.moveToTop))
+	mux.HandleFunc("POST /api/rooms/{code}/queue/{item}/move", s.inRoom(s.moveInQueue))
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "This address does not exist.")
@@ -104,6 +105,8 @@ func (s *server) fail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, room.ErrUnknownRoom):
 		writeError(w, http.StatusNotFound, "unknown_room", "This room does not exist anymore.")
+	case errors.Is(err, room.ErrRoomFull):
+		writeError(w, http.StatusConflict, "room_full", "This room is full. Up to five people can listen together.")
 	case errors.Is(err, room.ErrUnknownItem):
 		writeError(w, http.StatusConflict, "unknown_item", "This song is no longer in the queue.")
 	case errors.Is(err, room.ErrQueueFull):

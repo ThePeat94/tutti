@@ -302,9 +302,9 @@ func TestQueueChangesDoNotInterruptTheSong(t *testing.T) {
 		p.after(30 * time.Second)
 		p.players["ada"].Commands()
 
-		p.must(p.room.Remove(p.ctx, p.itemID("b")))
+		p.must(p.room.Remove(p.ctx, "ada", p.itemID("b")))
 		p.add("d")
-		p.must(p.room.MoveToTop(p.ctx, "ada", p.itemID("d")))
+		p.must(p.room.Move(p.ctx, "ada", p.itemID("d"), 0))
 		p.after(time.Minute)
 		if commands := p.players["ada"].Commands(); len(commands) != 0 {
 			t.Errorf("interrupted by %v", commands)
@@ -321,7 +321,7 @@ func TestARemovedSongIsNeverHeard(t *testing.T) {
 		p.add("a", "b", "c")
 		p.play()
 		p.after(30 * time.Second)
-		p.must(p.room.Remove(p.ctx, p.itemID("b")))
+		p.must(p.room.Remove(p.ctx, "ada", p.itemID("b")))
 		for range 1700 {
 			p.after(100 * time.Millisecond)
 			for name, player := range p.players {
@@ -413,7 +413,7 @@ func TestTheQueueInSpotifyDoesNotDisturbTheRoom(t *testing.T) {
 		// A song that is removed in Tutti stays in Spotify, where nobody can remove it.
 		p.players["ben"].AddToQueue(lookup("y"))
 		p.after(30 * time.Second)
-		p.must(p.room.Remove(p.ctx, p.itemID("y")))
+		p.must(p.room.Remove(p.ctx, "ben", p.itemID("y")))
 		if got := p.order(); got != "a x b c d" {
 			t.Errorf("queue = %s", got)
 		}
@@ -509,7 +509,7 @@ func TestChangesDoNotLoadTheSongsAgain(t *testing.T) {
 			p.must(p.room.Skip(p.ctx, p.itemID("a")))
 		}, "b", []string{"play"}},
 		{"skip after the queue has changed", func(p *party) {
-			p.must(p.room.Remove(p.ctx, p.itemID("b")))
+			p.must(p.room.Remove(p.ctx, "ada", p.itemID("b")))
 			p.must(p.room.Skip(p.ctx, p.itemID("a")))
 		}, "c", []string{"play"}},
 	} {
@@ -645,12 +645,30 @@ func TestRestartContinuesWhereTheMusicIs(t *testing.T) {
 	})
 }
 
+func TestARoomHoldsFivePeople(t *testing.T) {
+	inBubble(t, []string{"ada", "ben", "cleo", "dan", "eve"}, func(p *party) {
+		p.players["finn"] = &fakespotify.Player{Lookup: lookup}
+		if _, err := p.manager.Join(p.ctx, Person{ID: "finn"}, p.room.Code); !errors.Is(err, ErrRoomFull) {
+			t.Errorf("join: %v", err)
+		}
+		p.must(p.manager.Leave(p.ctx, "eve"))
+		if _, err := p.manager.Join(p.ctx, Person{ID: "finn"}, p.room.Code); err != nil {
+			t.Errorf("join after someone left: %v", err)
+		}
+	})
+}
+
 func TestLeavingStopsTheMusic(t *testing.T) {
 	inBubble(t, []string{"ada", "ben"}, func(p *party) {
 		p.add("a", "b")
+		_, err := p.room.Add(p.ctx, "ben", []spotify.Track{lookup("spotify:track:x")})
+		p.must(err)
 		p.play()
 		p.after(30 * time.Second)
 		p.must(p.manager.Leave(p.ctx, "ben"))
+		if got := p.order(); got != "a b" {
+			t.Errorf("queue = %s", got)
+		}
 		p.wantPaused("ben")
 		p.wantTogether("a", time.Second, "ada")
 

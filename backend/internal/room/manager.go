@@ -11,10 +11,14 @@ import (
 
 const (
 	codeLength = 10
+	maxPeople  = 5
 	idleLimit  = 30 * 24 * time.Hour
 )
 
-var ErrUnknownRoom = errors.New("this room does not exist")
+var (
+	ErrUnknownRoom = errors.New("this room does not exist")
+	ErrRoomFull    = errors.New("the room is full")
+)
 
 // Stored is a room as the database knows it.
 type Stored struct {
@@ -41,6 +45,8 @@ type Manager struct {
 	store   Store
 	players func(personID string) Player
 	log     *slog.Logger
+
+	joining sync.Mutex // one after the other, so that nobody is one too many
 
 	mu     sync.Mutex
 	rooms  map[string]*Room
@@ -93,6 +99,8 @@ func (m *Manager) Create(ctx context.Context, person Person) (*Room, error) {
 
 // Join also leaves the previous room, because nobody can follow two rooms.
 func (m *Manager) Join(ctx context.Context, person Person, code string) (*Room, error) {
+	m.joining.Lock()
+	defer m.joining.Unlock()
 	m.mu.Lock()
 	r, previous := m.rooms[code], m.roomOf[person.ID]
 	m.mu.Unlock()
@@ -101,6 +109,8 @@ func (m *Manager) Join(ctx context.Context, person Person, code string) (*Room, 
 		return nil, ErrUnknownRoom
 	case r == previous:
 		return r, nil
+	case r.people() >= maxPeople:
+		return nil, ErrRoomFull
 	case previous != nil:
 		if err := m.Leave(ctx, person.ID); err != nil {
 			return nil, err
@@ -123,7 +133,8 @@ func (m *Manager) Join(ctx context.Context, person Person, code string) (*Room, 
 	return r, nil
 }
 
-// Leave stops the music of this person. The last one to leave pauses the room.
+// Leave stops the music of this person and takes their upcoming songs along. The
+// last one to leave pauses the room.
 func (m *Manager) Leave(ctx context.Context, personID string) error {
 	if err := m.store.DeleteMember(ctx, personID); err != nil {
 		return err
@@ -141,10 +152,12 @@ func (m *Manager) Leave(ctx context.Context, personID string) error {
 			l.log.Warn("could not pause after leaving", "error", err)
 		}
 	}
-	if r.empty() {
-		return r.Pause(ctx)
+	if r.people() == 0 {
+		if err := r.Pause(ctx); err != nil {
+			return err
+		}
 	}
-	return nil
+	return r.Clear(ctx, personID)
 }
 
 // Returned continues after a new login, which solves an expired one.

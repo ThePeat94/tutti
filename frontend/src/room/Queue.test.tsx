@@ -32,12 +32,12 @@ test('shows the own songs without the ones of the others', async () => {
 });
 
 test('only the own songs can be moved to the top', async () => {
-  const moveToTop = vi.fn().mockResolvedValue(undefined);
-  show(upcoming, { moveToTop });
+  const move = vi.fn().mockResolvedValue(undefined);
+  show(upcoming, { move });
   const buttons = screen.getAllByRole('button', { name: /^Move/ });
   expect(buttons).toHaveLength(1);
   await userEvent.click(screen.getByRole('button', { name: 'Move Intermission to the top of your songs' }));
-  expect(moveToTop).toHaveBeenCalledWith('item-Intermission');
+  expect(move).toHaveBeenCalledWith('item-Intermission', 0);
 });
 
 test('shuffles the own songs', async () => {

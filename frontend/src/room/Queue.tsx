@@ -51,17 +51,19 @@ export function Queue({ upcoming, listeners, myId, actions }: Props) {
                 {item.addedBy === myId && item !== mine[0] && (
                   <IconButton
                     label={`Move ${item.title} to the top of your songs`}
-                    onClick={() => attempt(() => actions.moveToTop(item.itemId))}
+                    onClick={() => attempt(() => actions.move(item.itemId, 0))}
                   >
                     <IconArrowBarToUp size={20} />
                   </IconButton>
                 )}
-                <IconButton
-                  label={`Remove ${item.title}`}
-                  onClick={() => attempt(() => actions.remove(item.itemId))}
-                >
-                  <IconX size={20} />
-                </IconButton>
+                {item.addedBy === myId && (
+                  <IconButton
+                    label={`Remove ${item.title}`}
+                    onClick={() => attempt(() => actions.remove(item.itemId))}
+                  >
+                    <IconX size={20} />
+                  </IconButton>
+                )}
               </div>
             </TrackRow>
           );

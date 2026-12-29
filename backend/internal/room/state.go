@@ -179,29 +179,33 @@ func (s *State) rearrange(person string, change func(own []Item) []Item) {
 	s.Queue = queue
 }
 
-// Remove takes out a song that has not started yet, no matter who added it.
-func (s *State) Remove(id string) (found bool) {
-	index := slices.IndexFunc(s.Queue, func(item Item) bool { return item.ID == id })
-	if index < 1 {
-		return false
-	}
-	s.rearrange(s.Queue[index].AddedBy, func(own []Item) []Item {
-		return slices.DeleteFunc(own, func(item Item) bool { return item.ID == id })
+// Remove takes out an upcoming song. Everyone only decides about their own.
+func (s *State) Remove(person, id string) (found bool) {
+	s.rearrange(person, func(own []Item) []Item {
+		kept := slices.DeleteFunc(slices.Clone(own), func(item Item) bool { return item.ID == id })
+		found = len(kept) < len(own)
+		return kept
 	})
-	return true
+	return found
 }
 
-// MoveToTop makes a song the next one of the person who added it.
-func (s *State) MoveToTop(person, id string) (found bool) {
+// Move gives a song another position among the upcoming ones of the same person.
+func (s *State) Move(person, id string, position int) (found bool) {
 	s.rearrange(person, func(own []Item) []Item {
 		index := slices.IndexFunc(own, func(item Item) bool { return item.ID == id })
 		if found = index >= 0; !found {
 			return own
 		}
 		item := own[index]
-		return slices.Insert(slices.Delete(own, index, index+1), 0, item)
+		own = slices.Delete(own, index, index+1)
+		return slices.Insert(own, min(max(0, position), len(own)), item)
 	})
 	return found
+}
+
+// Clear removes all upcoming songs of one person.
+func (s *State) Clear(person string) {
+	s.rearrange(person, func([]Item) []Item { return nil })
 }
 
 // Shuffle mixes the upcoming songs of one person.

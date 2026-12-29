@@ -75,13 +75,13 @@ func TestSkipKeepsAPausedRoomPaused(t *testing.T) {
 
 func TestQueueChangesLeaveTheCurrentSongAlone(t *testing.T) {
 	s := playing(song("a", time.Minute), song("b", time.Minute), song("c", time.Minute))
-	if !s.MoveToTop("", "c") || queueIDs(s) != "acb" {
+	if !s.Move("", "c", 0) || queueIDs(s) != "acb" {
 		t.Errorf("queue = %s", queueIDs(s))
 	}
-	if !s.Remove("b") || queueIDs(s) != "ac" {
+	if !s.Remove("", "b") || queueIDs(s) != "ac" {
 		t.Errorf("queue = %s", queueIDs(s))
 	}
-	if s.Remove("a") || s.MoveToTop("", "a") || s.Remove("unknown") {
+	if s.Remove("", "a") || s.Move("", "a", 1) || s.Remove("", "unknown") {
 		t.Error("only upcoming songs can be changed")
 	}
 }
@@ -123,15 +123,19 @@ func TestEveryoneTakesTurns(t *testing.T) {
 	s.Skip(start)
 	s.add("b", "3")
 	want("the turns go on after a skip", "b1 c1 a2 b2 c2 a3 b3 a4")
-	s.Remove("c1")
+	s.Remove("c", "c1")
 	want("the turn stays when a song is removed", "b1 c2 a2 b2 a3 b3 a4")
-	if !s.MoveToTop("a", "a4") {
+	if !s.Move("a", "a4", 0) {
 		t.Error("a4 was not found")
 	}
 	want("only the own songs move", "b1 c2 a4 b2 a2 b3 a3")
-	if s.MoveToTop("a", "b3") {
-		t.Error("a moved a song of b")
+	if s.Move("a", "b3", 0) || s.Remove("a", "b3") {
+		t.Error("a changed a song of b")
 	}
+	s.Move("a", "a4", 99)
+	want("songs can go to the end", "b1 c2 a2 b2 a3 b3 a4")
+	s.Clear("b")
+	want("the others go on without b", "b1 c2 a2 a3 a4")
 }
 
 func TestShuffleOnlyMixesTheOwnSongs(t *testing.T) {

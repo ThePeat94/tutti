@@ -1,8 +1,8 @@
 package store
 
 import (
-	"slices"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 

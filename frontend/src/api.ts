@@ -93,7 +93,8 @@ export function roomApi(code: string) {
     addPlaylist: (playlistId: string, shuffle: boolean) =>
       post<{ added: number }>('/queue', { playlistId, shuffle }),
     shuffle: () => post('/queue/shuffle'),
-    moveToTop: (itemId: string) => post(`/queue/${itemId}/top`),
+    move: (itemId: string, position: number) => post(`/queue/${itemId}/move`, { position }),
+    clear: () => request<void>('DELETE', `/rooms/${code}/queue`),
     remove: (itemId: string) => request<void>('DELETE', `/rooms/${code}/queue/${itemId}`),
   };
 }

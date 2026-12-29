@@ -147,19 +147,20 @@ func (r *Room) add(ctx context.Context, personID string, tracks []spotify.Track,
 	return added, err
 }
 
-func (r *Room) Remove(ctx context.Context, itemID string) error {
-	return r.changeUpcoming(ctx, func(s *State) bool { return s.Remove(itemID) })
+func (r *Room) Remove(ctx context.Context, personID, itemID string) error {
+	return r.changeUpcoming(ctx, func(s *State) bool { return s.Remove(personID, itemID) })
 }
 
-func (r *Room) MoveToTop(ctx context.Context, personID, itemID string) error {
-	return r.changeUpcoming(ctx, func(s *State) bool { return s.MoveToTop(personID, itemID) })
+func (r *Room) Move(ctx context.Context, personID, itemID string, position int) error {
+	return r.changeUpcoming(ctx, func(s *State) bool { return s.Move(personID, itemID, position) })
 }
 
 func (r *Room) Shuffle(ctx context.Context, personID string) error {
-	return r.change(ctx, func(s *State, _ time.Time) error {
-		s.Shuffle(personID)
-		return nil
-	})
+	return r.changeUpcoming(ctx, func(s *State) bool { s.Shuffle(personID); return true })
+}
+
+func (r *Room) Clear(ctx context.Context, personID string) error {
+	return r.changeUpcoming(ctx, func(s *State) bool { s.Clear(personID); return true })
 }
 
 func (r *Room) changeUpcoming(ctx context.Context, apply func(*State) (found bool)) error {
@@ -329,8 +330,8 @@ func (r *Room) remove(personID string) *listener {
 	return l
 }
 
-func (r *Room) empty() bool {
+func (r *Room) people() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return len(r.listeners) == 0
+	return len(r.listeners)
 }
