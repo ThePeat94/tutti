@@ -109,6 +109,8 @@ func (s *server) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "unknown_room", "This room does not exist anymore.")
 	case errors.Is(err, room.ErrRoomFull):
 		writeError(w, http.StatusConflict, "room_full", "This room is full. Up to five people can listen together.")
+	case errors.Is(err, room.ErrNotInRoom):
+		writeError(w, http.StatusForbidden, "not_in_room", "Join the room first.")
 	case errors.Is(err, room.ErrUnknownItem):
 		writeError(w, http.StatusConflict, "unknown_item", "This song is no longer in the queue.")
 	case errors.Is(err, room.ErrQueueFull):

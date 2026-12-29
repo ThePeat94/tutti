@@ -868,6 +868,9 @@ func TestLeavingStopsTheMusic(t *testing.T) {
 		}
 		p.wantPaused("ben")
 		p.wantTogether("a", time.Second, "ada")
+		if _, err := p.room.Add(p.ctx, "ben", []spotify.Track{lookup("y")}); !errors.Is(err, ErrNotInRoom) {
+			t.Errorf("add after leaving: %v", err)
+		}
 
 		p.must(p.manager.Leave(p.ctx, "ada"))
 		if p.room.Snapshot().Playing {

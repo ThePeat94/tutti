@@ -17,6 +17,7 @@ const saveTimeout = 5 * time.Second
 var (
 	ErrQueueFull   = errors.New("the queue is full")
 	ErrUnknownItem = errors.New("the song is no longer in the queue")
+	ErrNotInRoom   = errors.New("the person has left the room")
 )
 
 // Room is the shared state of one group. All changes go through its mutex.
@@ -139,6 +140,9 @@ func (r *Room) add(ctx context.Context, personID string, tracks []spotify.Track,
 		items[i] = Item{ID: rand.Text(), Track: track, AddedBy: personID, FromSpotify: fromSpotify}
 	}
 	err = r.change(ctx, func(s *State, _ time.Time) error {
+		if !slices.ContainsFunc(r.listeners, func(l *listener) bool { return l.person.ID == personID }) {
+			return ErrNotInRoom // they have left while a playlist was loading
+		}
 		if added = s.Add(personID, items); added == 0 && len(items) > 0 {
 			return ErrQueueFull
 		}
