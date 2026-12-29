@@ -197,6 +197,14 @@ func (p *Player) Close() {
 	})
 }
 
+// Reset closes the app and forgets everything it was playing.
+func (p *Player) Reset() {
+	p.change(func(time.Time) {
+		p.device, p.active, p.playing, p.shuffle = nil, false, false, false
+		p.list, p.index, p.queued, p.between, p.position = nil, 0, nil, nil, 0
+	})
+}
+
 func (p *Player) PressPause() { p.change(p.pause) }
 
 func (p *Player) PressPlay() {

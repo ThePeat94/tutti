@@ -19,9 +19,9 @@ func (v *visitor) waitFor(code string, matches func(roomBody) bool) roomBody {
 	defer response.Body.Close()
 	lines := bufio.NewScanner(response.Body)
 	lines.Buffer(nil, 1<<20)
+	var body roomBody // keeps the queue when an update comes without it
 	for lines.Scan() {
 		if data, ok := strings.CutPrefix(lines.Text(), "data: "); ok {
-			var body roomBody
 			if err := json.Unmarshal([]byte(data), &body); err != nil {
 				v.Fatal(err)
 			}
@@ -137,4 +137,40 @@ func TestPlaylistsCanBeShuffled(t *testing.T) {
 	}) {
 		t.Error("the playlist was not shuffled")
 	}
+}
+
+func TestUpdatesOnlyRepeatAChangedQueue(t *testing.T) {
+	ada := startApp(t).login("ada")
+	code := ada.send("POST", "/api/rooms", nil, http.StatusCreated)["code"].(string)
+	room := "/api/rooms/" + code
+	ada.send("POST", room+"/queue", map[string]any{"trackIds": []string{"demo1"}}, http.StatusOK)
+	response, err := ada.client.Get(ada.url + room + "/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+
+	lines := bufio.NewScanner(response.Body)
+	next := func(matches func(update map[string]any) bool) map[string]any {
+		for lines.Scan() {
+			var update map[string]any
+			if data, ok := strings.CutPrefix(lines.Text(), "data: "); ok && json.Unmarshal([]byte(data), &update) == nil && matches(update) {
+				return update
+			}
+		}
+		t.Fatalf("no matching update: %v", lines.Err())
+		return nil
+	}
+	if first := next(func(map[string]any) bool { return true }); len(first["queue"].([]any)) != 1 {
+		t.Errorf("first update = %v", first)
+	}
+	ada.send("POST", room+"/play", nil, http.StatusNoContent)
+	if playing := next(func(update map[string]any) bool { return update["playing"] == true }); playing["queue"] != nil {
+		t.Errorf("the queue came again: %v", playing)
+	}
+	ada.send("POST", room+"/queue", map[string]any{"trackIds": []string{"demo2"}}, http.StatusOK)
+	next(func(update map[string]any) bool {
+		queue, _ := update["queue"].([]any)
+		return len(queue) == 2
+	})
 }

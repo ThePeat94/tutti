@@ -286,7 +286,7 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request) {
 	case "open":
 		player.Open(people[index].Device, false)
 	case "reset":
-		player.Close()
+		player.Reset()
 		player.Open(people[index].Device, true)
 	default:
 		http.NotFound(w, r)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/ThePeat94/spotify-sync/internal/room"
@@ -38,13 +39,15 @@ type roomBody struct {
 	ServerTime int64          `json:"serverTime"`
 	Playing    bool           `json:"playing"`
 	PositionMs int64          `json:"positionMs"`
-	Queue      []itemBody     `json:"queue"`
+	Queue      []itemBody     `json:"queue,omitzero"` // missing if it is the same as before
 	Listeners  []listenerBody `json:"listeners"`
 }
 
 type itemBody struct {
 	ItemID  string `json:"itemId"`
 	AddedBy string `json:"addedBy"`
+	// FromSpotify marks songs that the person has queued in their Spotify app.
+	FromSpotify bool `json:"fromSpotify"`
 	trackBody
 }
 
@@ -67,7 +70,7 @@ func toRoomBody(snapshot room.Snapshot) roomBody {
 		Listeners:  make([]listenerBody, len(snapshot.Listeners)),
 	}
 	for i, item := range snapshot.Queue {
-		body.Queue[i] = itemBody{ItemID: item.ID, AddedBy: item.AddedBy, trackBody: toTrackBody(item.Track)}
+		body.Queue[i] = itemBody{ItemID: item.ID, AddedBy: item.AddedBy, FromSpotify: item.FromSpotify, trackBody: toTrackBody(item.Track)}
 	}
 	for i, l := range snapshot.Listeners {
 		body.Listeners[i] = listenerBody{ID: l.ID, Name: l.Name, ImageURL: l.ImageURL, Status: l.Status, DriftMs: l.Drift.Milliseconds(), Device: l.Device}
@@ -105,8 +108,9 @@ func (s *server) done(w http.ResponseWriter, err error) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// roomEvents sends the whole room after every change. A reconnected browser is
-// therefore up to date with the first message.
+// roomEvents sends the room after every change, starting with everything a
+// reconnected browser needs. The queue only follows again when it has changed,
+// because it is large and phones pay for it.
 func (s *server) roomEvents(w http.ResponseWriter, r *http.Request, user store.User, current *room.Room) {
 	changes, stop := current.Watch()
 	defer stop()
@@ -118,13 +122,20 @@ func (s *server) roomEvents(w http.ResponseWriter, r *http.Request, user store.U
 
 	ticker := time.NewTicker(heartbeat)
 	defer ticker.Stop()
-	for {
+	var queue []room.Item
+	for first := true; ; first = false {
 		if now, ok := s.Rooms.RoomOf(user.ID); !ok || now != current {
 			_, _ = fmt.Fprint(w, "event: left\ndata: {}\n\n")
 			_ = stream.Flush()
 			return
 		}
-		encoded, err := json.Marshal(toRoomBody(current.Snapshot()))
+		snapshot := current.Snapshot()
+		body := toRoomBody(snapshot)
+		if !first && slices.Equal(queue, snapshot.Queue) {
+			body.Queue = nil
+		}
+		queue = snapshot.Queue
+		encoded, err := json.Marshal(body)
 		if err != nil {
 			s.Log.Error("could not encode room", "error", err)
 			return
