@@ -38,7 +38,9 @@ export function useRoom(code: string) {
       events.addEventListener('left', checkMembership);
     };
     const reconnectAfter = (silence: number) => {
-      if (document.hidden || Date.now() - last < silence) return;
+      // After an answer that is no stream, browsers do not try again themselves.
+      const gaveUp = events.readyState === EventSource.CLOSED;
+      if (document.hidden || (!gaveUp && Date.now() - last < silence)) return;
       events.close();
       connect();
     };
@@ -46,7 +48,7 @@ export function useRoom(code: string) {
     const wake = () => reconnectAfter(quietWhileHidden);
 
     connect();
-    const timer = setInterval(() => reconnectAfter(quiet), 10_000);
+    const timer = setInterval(() => reconnectAfter(quiet), 5_000);
     document.addEventListener('visibilitychange', wake);
     return () => {
       clearInterval(timer);

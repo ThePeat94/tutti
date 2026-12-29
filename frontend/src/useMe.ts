@@ -12,5 +12,6 @@ export function useMe() {
         if (error instanceof ApiError && error.status === 401) return null;
         throw error;
       }),
+    retry: 2,
   });
 }

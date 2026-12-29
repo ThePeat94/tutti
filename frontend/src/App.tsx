@@ -9,7 +9,7 @@ import { useMe } from './useMe.ts';
 export function App() {
   const { data: me, error, refetch } = useMe();
 
-  if (error) {
+  if (error && me === undefined) {
     return (
       <Page>
         <h1>The server does not answer</h1>
