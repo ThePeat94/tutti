@@ -17,8 +17,12 @@ export function tintOf(pixels: Uint8ClampedArray): Tint {
   }
   const best = found.reduce((most, sector) => (sector.chroma > most.chroma ? sector : most));
   const average = best.chroma / (pixels.length / 4);
-  return { hue: Math.round(degrees(best.a, best.b)), dye: Math.min(1, average / 0.03) };
+  const hue = Math.round(degrees(best.a, best.b));
+  return { hue, dye: Math.min(1, average / 0.03) * strengthOf(hue) };
 }
+
+/** Dark yellow and lime look like mud, so they only color the app a little. */
+const strengthOf = (hue: number) => 1 - 0.65 * Math.exp(-(((hue - 110) / 28) ** 2));
 
 /** Continues in the direction of the shorter way, because 350 and 10 are neighbors. */
 export function closestTurn(from: number, to: number) {
