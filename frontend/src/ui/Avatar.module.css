@@ -1,0 +1,35 @@
+.avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  border: max(2px, 0.0625em) solid var(--ink-of-person);
+  border-radius: 50%;
+  background: var(--ink-of-person);
+  color: var(--on-accent);
+  font-family: var(--display);
+  font-weight: 800;
+  line-height: 1;
+}
+
+/* The capitals of the display font sit above the middle. */
+.avatar > span {
+  padding-top: 0.14em;
+}
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.away {
+  background: transparent;
+  color: var(--ink-of-person);
+  border-style: dashed;
+}
+
+.away img {
+  opacity: 0.45;
+}

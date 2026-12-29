@@ -1,7 +1,7 @@
 import styles from './Discs.module.css';
 
-/** One ink per person. Where inks overlap they mix, so people in sync become one disc. */
-export const inks = ['#3d4ef0', '#ff4f78', '#ffb81f', '#10ad86', '#ff7a33', '#9a55f5'];
+/** One light per person. Where lights overlap they get brighter, so people in sync become one white disc. */
+export const inks = ['#8c9bff', '#ff7fa3', '#ffc94d', '#45dba9', '#ff9b61'];
 
 export const inkOf = (index: number) => inks[index % inks.length] as string;
 

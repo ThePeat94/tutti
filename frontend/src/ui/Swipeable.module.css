@@ -1,0 +1,41 @@
+.swipeable {
+  position: relative;
+}
+
+.front {
+  position: relative;
+  transition: translate 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+  touch-action: pan-y;
+}
+
+.moving {
+  background: var(--raised);
+  transition: none;
+}
+
+.behind {
+  position: absolute;
+  inset: 0 calc(var(--gutter) * -1);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 var(--gutter);
+  background: var(--line);
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.left {
+  flex-direction: row-reverse;
+}
+
+.armed {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.armed.left {
+  background: #ff8f8f;
+  color: #3a0508;
+}

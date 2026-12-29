@@ -13,10 +13,10 @@
 .row input {
   flex: 1;
   min-width: 0;
-  padding: 0 1rem;
-  border: 2px solid var(--line);
-  border-radius: 0.5rem;
-  background: var(--raised);
+  padding: 0 1.25rem;
+  border: 0;
+  border-radius: 1.5rem;
+  background: rgb(255 255 255 / 0.12);
 }
 
 .logout {
