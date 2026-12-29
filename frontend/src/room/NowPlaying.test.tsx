@@ -1,6 +1,6 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
-import { renderInRoom } from './fixtures.tsx';
+import { renderInRoom, song } from './fixtures.tsx';
 import { NowPlaying } from './NowPlaying.tsx';
 
 function show() {
@@ -27,4 +27,13 @@ test('the slider follows the song again when the page scrolls instead', () => {
   expect(text()).toBe('0:00');
   fireEvent.blur(slider);
   expect(seek).not.toHaveBeenCalled();
+});
+
+test('the cover of a song goes away with the song', () => {
+  const change = renderInRoom(<NowPlaying />, { queue: [song('Copper Sky', { coverUrl: '/copper.jpg' })] });
+  change({ queue: [song('Encore', { coverUrl: '/encore.jpg' })] });
+  change({ queue: [song('Intermission', { coverUrl: '/intermission.jpg' })] });
+  const covers = [...document.querySelectorAll('img')].map((cover) => cover.getAttribute('src'));
+  expect(covers).toEqual(['/intermission.jpg']);
+  expect(screen.getAllByRole('slider')).toHaveLength(1);
 });

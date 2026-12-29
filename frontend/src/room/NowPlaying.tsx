@@ -41,7 +41,7 @@ export function NowPlaying() {
   return (
     <section className={styles.nowPlaying} aria-label="Now playing">
       <img
-        key={song.itemId}
+        key={`cover ${song.itemId}`}
         className={styles.cover}
         src={song.coverUrl || song.imageUrl}
         alt=""
@@ -63,7 +63,7 @@ export function NowPlaying() {
           </span>
         )}
       </div>
-      <Progress key={song.itemId} />
+      <Progress key={`progress ${song.itemId}`} />
       <div className={styles.controls}>
         <IconButton label="Shuffle your songs" disabled={mine.length < 2} onClick={shuffle}>
           <IconArrowsShuffle size={26} />
