@@ -516,6 +516,7 @@ func (l *listener) watchForReturn(ctx context.Context, state State) time.Duratio
 	if err != nil {
 		return l.fail(err)
 	}
+	l.failures = 0
 	if seen == nil || !seen.Playing || (!playsAny(seen, state.Queue) && !playsAny(seen, l.upcoming.loaded)) {
 		return awayInterval
 	}
@@ -562,7 +563,7 @@ func (l *listener) fail(err error) time.Duration {
 	}
 	l.failures++
 	l.log.Warn("Spotify request failed", "error", err, "retry_in", delay.Round(time.Millisecond))
-	if l.failures >= maxAttempts {
+	if l.failures >= maxAttempts && !l.away {
 		l.show(StatusUnreachable, 0)
 	}
 	l.nextCheck = time.Now().Add(delay)

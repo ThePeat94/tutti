@@ -247,6 +247,24 @@ func TestPausingInSpotifyOnlyAffectsOnePerson(t *testing.T) {
 	})
 }
 
+func TestAnOutageDoesNotKeepAnyoneAway(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a", "b")
+		p.play()
+		p.after(30 * time.Second)
+		p.players["ben"].PressPause()
+		p.after(30 * time.Second)
+		p.players["ben"].Fail(errors.New("connection refused"))
+		p.after(time.Minute)
+		p.wantStatus("ben", StatusPaused)
+
+		p.players["ben"].Fail(nil)
+		p.players["ben"].PressPlay()
+		p.after(40 * time.Second)
+		p.wantTogether("a", time.Second, "ada", "ben")
+	})
+}
+
 func TestOwnMusicIsNotReplaced(t *testing.T) {
 	inBubble(t, []string{"ada", "ben"}, func(p *party) {
 		own := lookup("own")
