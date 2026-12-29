@@ -1,0 +1,28 @@
+.hint {
+  padding: 1.25rem;
+  border-radius: 0.5rem;
+  background: #ffc940;
+  color: #1d1842;
+}
+
+.hint h2 {
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.hint p {
+  margin-top: 0.25rem;
+}
+
+.actions {
+  --accent: #1d1842;
+  --on-accent: #ffffff;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.actions:empty {
+  display: none;
+}

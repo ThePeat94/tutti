@@ -8,6 +8,7 @@ import { useAttempt, useNotice } from '../ui/notice.tsx';
 import { meKey } from '../useMe.ts';
 import { AddSongs } from './AddSongs.tsx';
 import { Listeners } from './Listeners.tsx';
+import { MyStatus } from './MyStatus.tsx';
 import { NowPlaying } from './NowPlaying.tsx';
 import { Queue } from './Queue.tsx';
 import styles from './RoomPage.module.css';
@@ -48,6 +49,7 @@ export function RoomPage({ me, code }: { me: Me; code: string }) {
     });
 
   if (!room) return null;
+  const myself = room.listeners.find((listener) => listener.id === me.id);
   return (
     <div className={styles.room}>
       <header className={styles.header}>
@@ -67,6 +69,7 @@ export function RoomPage({ me, code }: { me: Me; code: string }) {
       )}
       <main className={styles.columns}>
         <div className={styles.stage}>
+          {myself && <MyStatus me={myself} code={code} actions={actions} />}
           <NowPlaying room={room} actions={actions} />
         </div>
         <div className={styles.side}>
