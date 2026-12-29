@@ -20,7 +20,8 @@ const (
 	deviceRetry    = 10 * time.Second
 	settleTime     = 3 * time.Second // until Spotify reports the effect of a command
 	maxBackoff     = time.Minute
-	giveUpAfter    = 10 * time.Minute
+	giveUpAfter    = 10 * time.Minute // without a Spotify app
+	awayLimit      = 3 * time.Hour
 	maxAttempts    = 3
 	maxLoaded      = 50
 	initialLead    = 500 * time.Millisecond
@@ -502,23 +503,26 @@ func (l *listener) stepAway(status Status) time.Duration {
 	return awayInterval
 }
 
-// watchForReturn notices when someone continues with a song of the room.
+// watchForReturn notices when someone continues with a song of the room. The
+// longer they are away, the less often it looks.
 func (l *listener) watchForReturn(ctx context.Context, state State) time.Duration {
 	status := l.room.statusOf(l)
-	if (status != StatusPaused && status != StatusElsewhere) || time.Since(l.awaySince) > giveUpAfter {
+	since := time.Since(l.awaySince)
+	if (status != StatusPaused && status != StatusElsewhere) || since > awayLimit {
 		return untilSomething
 	}
 	if now := time.Now(); now.Before(l.nextCheck) {
 		return l.nextCheck.Sub(now)
 	}
-	l.nextCheck = time.Now().Add(awayInterval)
+	interval := awayInterval + since/20
+	l.nextCheck = time.Now().Add(interval)
 	seen, err := l.player.Playback(ctx)
 	if err != nil {
 		return l.fail(err)
 	}
 	l.failures = 0
 	if seen == nil || !seen.Playing || (!playsAny(seen, state.Queue) && !playsAny(seen, l.upcoming.loaded)) {
-		return awayInterval
+		return interval
 	}
 	l.away, l.following, l.deviceID = false, true, seen.Device.ID
 	return 0

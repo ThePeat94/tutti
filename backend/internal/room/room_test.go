@@ -247,6 +247,21 @@ func TestPausingInSpotifyOnlyAffectsOnePerson(t *testing.T) {
 	})
 }
 
+func TestSomeoneReturnsAfterALongPause(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		for i := range 25 {
+			p.add(fmt.Sprint(i))
+		}
+		p.play()
+		p.after(30 * time.Second)
+		p.players["ben"].PressPause()
+		p.after(time.Hour)
+		p.players["ben"].PressPlay()
+		p.after(4 * time.Minute)
+		p.wantStatus("ben", StatusInSync)
+	})
+}
+
 func TestAnOutageDoesNotKeepAnyoneAway(t *testing.T) {
 	inBubble(t, []string{"ada", "ben"}, func(p *party) {
 		p.add("a", "b")
