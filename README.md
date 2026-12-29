@@ -13,8 +13,8 @@ for up to five friends, on iOS, Android and desktop.
 
 ![On a computer, the room stays next to the queue, the search and the library.](docs/images/room.webp)
 
-The room takes the color of the cover. Every person is a light behind the play button: whoever is behind sticks out on
-the left, and people in sync add up to white. Songs, artists and covers in the pictures are made up.
+The room takes the color of the cover, and below the controls you see who is in sync. Songs, artists and covers in the
+pictures are made up.
 
 ## What it does
 
