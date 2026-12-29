@@ -300,28 +300,18 @@ func (r *Room) setDevice(l *listener, name string) {
 	}
 }
 
-// saveQueued remembers which songs in the queue of a Spotify app are known, so
-// that a restart does not add them again.
-func (r *Room) saveQueued(ctx context.Context, l *listener) {
-	ctx, cancel := context.WithTimeout(ctx, saveTimeout)
-	defer cancel()
-	if err := r.store.SaveQueued(ctx, l.person.ID, l.upcoming.taken()); err != nil {
-		l.log.Error("could not save the queue of the Spotify app", "error", err)
-	}
-}
-
 // join gets no wish after a restart of the server.
-func (r *Room) join(ctx context.Context, person Person, player Player, queued []string, wish *request) {
+func (r *Room) join(ctx context.Context, person Person, player Player, saved []byte, wish *request) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	ctx, stop := context.WithCancel(ctx)
 	l := &listener{
 		person: person, room: r, player: player, log: r.log.With("listener", person.ID),
 		stop: stop, done: make(chan struct{}), wake: make(chan struct{}, 1),
-		status: StatusReady, request: wish, unsure: wish == nil && r.state.Playing, epoch: -1,
-		upcoming: upcoming{queued: queued},
-		leads:    map[command]time.Duration{play: initialLead, seekTo: initialLead},
+		status: StatusReady, request: wish, epoch: -1,
+		leads: map[command]time.Duration{play: initialLead, seekTo: initialLead},
 	}
+	l.restore(saved, wish != nil, r.state, r.epoch)
 	r.listeners = append(r.listeners, l)
 	r.notify()
 	go l.run(ctx)

@@ -34,9 +34,9 @@ type Store interface {
 	DeleteIdleRooms(ctx context.Context, before time.Time) error
 	SaveMember(ctx context.Context, personID, code string) error
 	DeleteMember(ctx context.Context, personID string) error
-	// SaveQueued remembers the known URIs in the queue of someone's Spotify app.
-	SaveQueued(ctx context.Context, personID string, uris []string) error
-	Queued(ctx context.Context, personID string) ([]string, error)
+	// SaveListener keeps what is known about someone's Spotify app, as JSON.
+	SaveListener(ctx context.Context, personID string, saved []byte) error
+	Listener(ctx context.Context, personID string) ([]byte, error)
 }
 
 // Manager knows all rooms and who is in them.
@@ -65,15 +65,16 @@ func Open(ctx context.Context, store Store, players func(personID string) Player
 	}
 	m := &Manager{ctx: ctx, store: store, players: players, log: log, rooms: map[string]*Room{}, roomOf: map[string]*Room{}}
 	for _, entry := range stored {
+		entry.State.Advance(time.Now())
 		r := newRoom(entry.Code, entry.State, store, log)
 		m.rooms[entry.Code] = r
 		for _, person := range entry.Members {
-			queued, err := store.Queued(ctx, person.ID)
+			saved, err := store.Listener(ctx, person.ID)
 			if err != nil {
 				return nil, err
 			}
 			m.roomOf[person.ID] = r
-			r.join(ctx, person, players(person.ID), queued, nil)
+			r.join(ctx, person, players(person.ID), saved, nil)
 		}
 	}
 	return m, nil
@@ -117,7 +118,7 @@ func (m *Manager) Join(ctx context.Context, person Person, code string) (*Room, 
 		}
 	}
 
-	queued, err := m.store.Queued(ctx, person.ID)
+	saved, err := m.store.Listener(ctx, person.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +129,7 @@ func (m *Manager) Join(ctx context.Context, person Person, code string) (*Room, 
 	defer m.mu.Unlock()
 	if m.roomOf[person.ID] == nil {
 		m.roomOf[person.ID] = r
-		r.join(m.ctx, person, m.players(person.ID), queued, &request{})
+		r.join(m.ctx, person, m.players(person.ID), saved, &request{})
 	}
 	return r, nil
 }

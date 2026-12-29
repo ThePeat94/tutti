@@ -47,15 +47,33 @@ func TestSongsThatThePersonHasQueued(t *testing.T) {
 			u.load(listFor([]Item{{Track: tracks("a")[0]}, {Track: tracks("b")[0]}, {Track: tracks("c")[0]}}))
 			u.setQueued(tracks(test.known), tracks(test.full))
 			if test.played != "" {
-				u.played = tracks(test.played)[0].URI
+				u.Played = tracks(test.played)[0].URI
 			}
 			queued, ok := u.queuedIn(tracks(test.seen))
-			if ids(queued) != test.queued || u.hidden != test.hidden || ok == (test.hidden || test.seen == "") {
-				t.Errorf("queued = %q, hidden = %v, ok = %v", ids(queued), u.hidden, ok)
+			if ids(queued) != test.queued || u.Hidden != test.hidden || ok == (test.hidden || test.seen == "") {
+				t.Errorf("queued = %q, hidden = %v, ok = %v", ids(queued), u.Hidden, ok)
 			}
 			if added := ids(u.newIn(queued)); added != test.added {
 				t.Errorf("added = %q", added)
 			}
 		})
+	}
+}
+
+func TestCatchingUpAfterARestart(t *testing.T) {
+	item := func(id string) Item { return Item{ID: "item " + id, Track: tracks(id)[0]} }
+	var u upcoming
+	u.load(listFor([]Item{item("a"), item("b"), item("c")}))
+	u.catchUp(item("b"))
+	if !u.isCurrent(item("b")) || !u.isNext(item("c")) {
+		t.Errorf("after one song: %+v", u)
+	}
+
+	// The person has queued c, which is in the list as well.
+	u.setQueued(tracks("c"), nil)
+	u.advance(item("c"))
+	u.catchUp(item("c"))
+	if queued, ok := u.queuedIn(tracks("c c auto")); len(queued) > 0 || !ok {
+		t.Errorf("queued = %q, %v", ids(queued), ok)
 	}
 }

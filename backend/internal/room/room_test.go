@@ -17,10 +17,10 @@ import (
 )
 
 type memoryStore struct {
-	mu     sync.Mutex
-	rooms  map[string]Stored
-	queued map[string][]string
-	fail   error
+	mu        sync.Mutex
+	rooms     map[string]Stored
+	listeners map[string][]byte
+	fail      error
 }
 
 func (m *memoryStore) CreateRoom(_ context.Context, code string) error {
@@ -52,17 +52,22 @@ func (m *memoryStore) SaveMember(_ context.Context, id, code string) error {
 	return nil
 }
 
-func (m *memoryStore) SaveQueued(_ context.Context, id string, uris []string) error {
+func (m *memoryStore) SaveListener(_ context.Context, id string, saved []byte) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.queued[id] = slices.Clone(uris)
-	return nil
+	if m.fail == nil {
+		m.listeners[id] = saved
+	}
+	return m.fail
 }
 
-func (m *memoryStore) Queued(_ context.Context, id string) ([]string, error) {
+func (m *memoryStore) Listener(_ context.Context, id string) ([]byte, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return slices.Clone(m.queued[id]), nil
+	if saved, ok := m.listeners[id]; ok {
+		return saved, nil
+	}
+	return []byte("{}"), nil
 }
 
 func (m *memoryStore) DeleteIdleRooms(context.Context, time.Time) error { return nil }
@@ -84,7 +89,7 @@ var phone = spotify.Device{ID: "phone", Name: "Phone", Type: "Smartphone"}
 func startParty(t *testing.T, names ...string) *party {
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
-	p := &party{T: t, ctx: ctx, store: &memoryStore{rooms: map[string]Stored{}, queued: map[string][]string{}}, players: map[string]*fakespotify.Player{}}
+	p := &party{T: t, ctx: ctx, store: &memoryStore{rooms: map[string]Stored{}, listeners: map[string][]byte{}}, players: map[string]*fakespotify.Player{}}
 	for i, name := range names {
 		p.players[name] = &fakespotify.Player{Latency: time.Duration(200+500*i) * time.Millisecond, Lookup: lookup}
 		p.players[name].Open(phone, true)
@@ -697,6 +702,24 @@ func TestSongsQueuedInSpotifyWaitForSpace(t *testing.T) {
 	})
 }
 
+func TestAQueuedSongDoesNotReturnAfterItWasMissed(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a", "b", "c", "d")
+		p.play()
+		p.after(30 * time.Second)
+		p.players["ben"].AddToQueue(lookup("x"))
+		p.after(2*time.Minute + 25*time.Second)
+		p.players["ben"].PressPause() // so x stays in the queue of his app
+		p.after(2 * time.Minute)
+		p.restart(5 * time.Second)
+		p.room.Rejoin("ben", "")
+		p.after(30 * time.Second)
+		if got := p.order(); got != "x b c d" {
+			t.Errorf("queue = %s", got)
+		}
+	})
+}
+
 func TestARestartDoesNotAddTheSameSongsAgain(t *testing.T) {
 	inBubble(t, []string{"ada", "ben"}, func(p *party) {
 		p.add("a", "b", "c")
@@ -951,7 +974,10 @@ func TestARestartBetweenTwoSongs(t *testing.T) {
 		}
 		p.restart(5 * time.Second)
 		p.after(20 * time.Second)
-		p.wantTogether("b", time.Second, "ada", "ben")
+		p.wantTogether("b", tolerance, "ada", "ben")
+		if got := p.players["ada"].Commands(); len(got) != 1 {
+			t.Errorf("ada gets %v", got)
+		}
 	})
 }
 
@@ -966,14 +992,84 @@ func TestARestartDoesNotStartAPausedApp(t *testing.T) {
 		p.restart(5 * time.Second)
 		p.players["cleo"].Open(phone, true)
 		p.after(20 * time.Second)
-		p.wantTogether("a", time.Second, "ada")
+		p.wantTogether("a", time.Second, "ada", "cleo")
 		p.wantPaused("ben")
 		p.wantStatus("ben", StatusPaused)
-		p.wantPaused("cleo")
+
+		p.must(p.room.Pause(p.ctx))
+		p.restart(5 * time.Second)
+		p.play()
+		p.after(20 * time.Second)
+		p.wantPaused("ben")
 
 		p.players["ben"].PressPlay()
-		p.after(40 * time.Second)
+		p.after(20 * time.Second)
 		p.wantTogether("a", time.Second, "ada", "ben")
+	})
+}
+
+// The apps still have the list from before the change when the song ends.
+func TestARestartWhileTheQueueHasChanged(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a")
+		p.play()
+		p.after(30 * time.Second)
+		p.add("b", "c")
+		p.after(2*time.Minute + 27*time.Second)
+		p.restart(5 * time.Second)
+		p.after(20 * time.Second)
+		p.wantTogether("b", time.Second, "ada", "ben")
+
+		p.must(p.room.Remove(p.ctx, "ada", p.itemID("c")))
+		p.add("d")
+		p.after(2*time.Minute + 32*time.Second)
+		p.restart(5 * time.Second)
+		p.after(20 * time.Second)
+		p.wantTogether("d", time.Second, "ada", "ben")
+	})
+}
+
+func TestTheLastSongEndsDuringARestart(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a")
+		p.play()
+		p.after(2*time.Minute + 57*time.Second)
+		p.players["ben"].Choose(song("own", time.Hour).Track)
+		p.restart(5 * time.Second)
+		p.after(20 * time.Second)
+		p.wantPaused("ada")
+		p.wantHeard("own", 5*time.Second, "ben")
+	})
+}
+
+func TestPausingRightAfterARestart(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a", "b")
+		p.play()
+		p.after(time.Minute)
+		p.players["ben"].Fail(errors.New("502 Bad Gateway"))
+		p.restart(5 * time.Second)
+		p.after(time.Second)
+		p.players["ben"].Fail(nil)
+		p.must(p.room.Pause(p.ctx))
+		p.after(20 * time.Second)
+		p.wantPaused("ben")
+		p.wantStatus("ben", StatusReady)
+	})
+}
+
+func TestARestartWhileTheLastSongIsMissing(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.players["ben"].Missing = []string{"b"}
+		p.add("a", "b")
+		p.play()
+		p.after(4 * time.Minute)
+		p.restart(5 * time.Second)
+		p.after(5 * time.Second)
+		p.wantStatus("ben", StatusUnplayable)
+		p.add("c")
+		p.after(3 * time.Minute)
+		p.wantTogether("c", time.Second, "ada", "ben")
 	})
 }
 

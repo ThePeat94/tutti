@@ -2,7 +2,6 @@ package store
 
 import (
 	"reflect"
-	"slices"
 	"testing"
 	"time"
 
@@ -66,18 +65,20 @@ func TestIdleRoomsAreDeleted(t *testing.T) {
 	}
 }
 
-func TestQueuedSongsAreRemembered(t *testing.T) {
+func TestTheStateOfAListenerIsKept(t *testing.T) {
 	db := OpenTest(t)
 	user, err := db.SaveLogin(t.Context(), User{SpotifyID: "ada", Name: "Ada"}, "token")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range [][]string{nil, {"spotify:track:1", "spotify:track:2"}, nil} {
-		if err := db.SaveQueued(t.Context(), user.ID, want); err != nil {
-			t.Fatal(err)
-		}
-		if got, err := db.Queued(t.Context(), user.ID); err != nil || !slices.Equal(got, want) {
-			t.Errorf("queued = %v, %v, want %v", got, err, want)
-		}
+	if got, err := db.Listener(t.Context(), user.ID); err != nil || string(got) != "{}" {
+		t.Errorf("at first: %s, %v", got, err)
+	}
+	const want = `{"away": "paused"}`
+	if err := db.SaveListener(t.Context(), user.ID, []byte(want)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := db.Listener(t.Context(), user.ID); err != nil || string(got) != want {
+		t.Errorf("after saving: %s, %v", got, err)
 	}
 }
