@@ -7,20 +7,35 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
 
 var scopes = []string{
 	"user-read-playback-state",
+	"user-read-currently-playing",
 	"user-modify-playback-state",
+	"user-library-read",
 	"playlist-read-private",
 	"playlist-read-collaborative",
+}
+
+// Covers tells whether a login allows everything that this version needs.
+func Covers(granted string) bool {
+	fields := strings.Fields(granted)
+	for _, scope := range scopes {
+		if !slices.Contains(fields, scope) {
+			return false
+		}
+	}
+	return true
 }
 
 type Token struct {
 	Access    string
 	Refresh   string // empty if Spotify keeps the previous one
+	Scopes    string
 	ExpiresAt time.Time
 }
 
@@ -66,6 +81,7 @@ func (c *Client) token(ctx context.Context, form url.Values) (Token, error) {
 		AccessToken  string `json:"access_token"`
 		RefreshToken string `json:"refresh_token"`
 		ExpiresIn    int    `json:"expires_in"`
+		Scope        string `json:"scope"`
 		Error        string `json:"error"`
 		Description  string `json:"error_description"`
 	}
@@ -81,6 +97,7 @@ func (c *Client) token(ctx context.Context, form url.Values) (Token, error) {
 	return Token{
 		Access:    body.AccessToken,
 		Refresh:   body.RefreshToken,
+		Scopes:    body.Scope,
 		ExpiresAt: time.Now().Add(time.Duration(body.ExpiresIn) * time.Second),
 	}, nil
 }

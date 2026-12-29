@@ -35,6 +35,8 @@ func (s *server) signedIn(next userHandler) http.HandlerFunc {
 			writeError(w, http.StatusUnauthorized, "signed_out", "Log in first.")
 		case err != nil:
 			s.fail(w, err)
+		case !spotify.Covers(user.Scopes):
+			writeError(w, http.StatusUnauthorized, "signed_out", "Tutti has learned something new. Log in again.")
 		default:
 			next(w, r, user)
 		}

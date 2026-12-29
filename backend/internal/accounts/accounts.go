@@ -37,7 +37,7 @@ func (a *Accounts) Login(ctx context.Context, code string) (store.User, error) {
 	if err != nil {
 		return store.User{}, err
 	}
-	user, err := a.store.SaveLogin(ctx, store.User{SpotifyID: profile.ID, Name: profile.Name, ImageURL: profile.ImageURL}, token.Refresh)
+	user, err := a.store.SaveLogin(ctx, store.User{SpotifyID: profile.ID, Name: profile.Name, ImageURL: profile.ImageURL, Scopes: token.Scopes}, token.Refresh)
 	if err != nil {
 		return store.User{}, err
 	}

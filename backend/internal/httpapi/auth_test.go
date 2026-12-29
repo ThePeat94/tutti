@@ -15,6 +15,14 @@ func TestSignedOutVisitorsSeeNothing(t *testing.T) {
 	ada.send("GET", "/api/me", nil, http.StatusUnauthorized)
 }
 
+func TestALoginWithoutAllScopesIsRepeated(t *testing.T) {
+	a := startApp(t)
+	a.fake.Scopes = "user-read-playback-state"
+	a.login("ada").send("GET", "/api/me", nil, http.StatusUnauthorized)
+	a.fake.Scopes = ""
+	a.login("ada").send("GET", "/api/me", nil, http.StatusOK)
+}
+
 func TestLoginNeedsTheStateOfTheSameBrowser(t *testing.T) {
 	a := startApp(t)
 	v := a.visitor()

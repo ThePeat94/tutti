@@ -15,17 +15,19 @@ type User struct {
 	SpotifyID string
 	Name      string
 	ImageURL  string
+	Scopes    string // what the last login allows Tutti to do
 }
 
 // SaveLogin creates the user or updates what Spotify reports about them.
 func (s *Store) SaveLogin(ctx context.Context, user User, refreshToken string) (User, error) {
 	err := s.pool.QueryRow(ctx, `
-		INSERT INTO users (id, spotify_id, name, image_url, refresh_token)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO users (id, spotify_id, name, image_url, scopes, refresh_token)
+		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (spotify_id) DO UPDATE
-		SET name = excluded.name, image_url = excluded.image_url, refresh_token = excluded.refresh_token
+		SET name = excluded.name, image_url = excluded.image_url, scopes = excluded.scopes,
+		    refresh_token = excluded.refresh_token
 		RETURNING id`,
-		rand.Text(), user.SpotifyID, user.Name, user.ImageURL, s.sealer.seal(refreshToken, user.SpotifyID),
+		rand.Text(), user.SpotifyID, user.Name, user.ImageURL, user.Scopes, s.sealer.seal(refreshToken, user.SpotifyID),
 	).Scan(&user.ID)
 	return user, err
 }
@@ -60,10 +62,10 @@ func (s *Store) CreateSession(ctx context.Context, userID string, lifetime time.
 func (s *Store) UserBySession(ctx context.Context, token string) (User, error) {
 	var user User
 	err := s.pool.QueryRow(ctx, `
-		SELECT u.id, u.spotify_id, u.name, u.image_url
+		SELECT u.id, u.spotify_id, u.name, u.image_url, u.scopes
 		FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = $1 AND s.expires_at > now()`, hash(token),
-	).Scan(&user.ID, &user.SpotifyID, &user.Name, &user.ImageURL)
+	).Scan(&user.ID, &user.SpotifyID, &user.Name, &user.ImageURL, &user.Scopes)
 	return user, notFound(err)
 }
 
