@@ -46,7 +46,7 @@ of its own.
 | Paused, or other music                   | Leaves this person alone until they rejoin or press play in Spotify          |
 | No open app                              | Tries again every 10 seconds, for 10 minutes                                 |
 | Another song from the list               | Sends the current song again, three times at most                            |
-| Still another song                       | Waits for the next one, because some songs are missing in some countries     |
+| Still another song                       | Pauses until the next one, because some songs are missing in some countries  |
 
 **The list is only sent if there is no other way.** An app that loads a song starts it over before it jumps to the
 position. So a jump becomes a seek, a skip becomes "next song", and after a pause the app just resumes. If an app
