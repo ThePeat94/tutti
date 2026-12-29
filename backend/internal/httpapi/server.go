@@ -58,7 +58,7 @@ func NewHandler(deps Dependencies) http.Handler {
 	mux.HandleFunc("POST /api/rooms/{code}/rejoin", s.inRoom(s.rejoin))
 	mux.HandleFunc("POST /api/rooms/{code}/queue", s.inRoom(s.addToQueue))
 	mux.HandleFunc("DELETE /api/rooms/{code}/queue/{item}", s.inRoom(s.removeFromQueue))
-	mux.HandleFunc("POST /api/rooms/{code}/queue/{item}/next", s.inRoom(s.playNext))
+	mux.HandleFunc("POST /api/rooms/{code}/queue/{item}/top", s.inRoom(s.moveToTop))
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "This address does not exist.")
@@ -106,7 +106,7 @@ func (s *server) fail(w http.ResponseWriter, err error) {
 	case errors.Is(err, room.ErrUnknownItem):
 		writeError(w, http.StatusConflict, "unknown_item", "This song is no longer in the queue.")
 	case errors.Is(err, room.ErrQueueFull):
-		writeError(w, http.StatusConflict, "queue_full", "The queue is full. Remove songs to add new ones.")
+		writeError(w, http.StatusConflict, "queue_full", "Your queue is full. Remove some of your songs to add new ones.")
 	case errors.Is(err, spotify.ErrLoginExpired):
 		writeError(w, http.StatusForbidden, "login_expired", "Your Spotify login has expired. Log in again.")
 	case errors.Is(err, spotify.ErrNotAllowed):

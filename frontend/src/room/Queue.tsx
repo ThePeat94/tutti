@@ -1,21 +1,35 @@
 import { IconArrowBarToUp, IconX } from '@tabler/icons-react';
+import { useState } from 'react';
 import type { Listener, QueueItem, RoomApi } from '../api.ts';
-import { IconButton } from '../ui/Button.tsx';
+import { Button, IconButton } from '../ui/Button.tsx';
 import { inkOf } from '../ui/Discs.tsx';
 import { useAttempt } from '../ui/notice.tsx';
 import styles from './Queue.module.css';
 import { TrackRow } from './TrackRow.tsx';
 
-type Props = { upcoming: QueueItem[]; listeners: Listener[]; actions: RoomApi };
+type Props = { upcoming: QueueItem[]; listeners: Listener[]; myId: string; actions: RoomApi };
 
-export function Queue({ upcoming, listeners, actions }: Props) {
+export function Queue({ upcoming, listeners, myId, actions }: Props) {
   const attempt = useAttempt();
+  const [onlyMine, setOnlyMine] = useState(false);
+  const mine = upcoming.filter((item) => item.addedBy === myId);
+  const shared = mine.length < upcoming.length;
   if (upcoming.length === 0) return null;
   return (
-    <section aria-labelledby="queue" className={styles.queue}>
-      <h2 id="queue">Up next</h2>
+    <section aria-labelledby="queue">
+      <header className={styles.header}>
+        <h2 id="queue">Up next</h2>
+        {shared && (
+          <Button look="quiet" aria-pressed={onlyMine} onClick={() => setOnlyMine(!onlyMine)}>
+            Only mine
+          </Button>
+        )}
+      </header>
+      {onlyMine && mine.length === 0 && (
+        <p className={styles.hint}>None of your songs are waiting. Add some to get your turn.</p>
+      )}
       <ol>
-        {upcoming.map((item, index) => {
+        {(onlyMine ? mine : upcoming).map((item) => {
           const adder = listeners.findIndex((listener) => listener.id === item.addedBy);
           return (
             <TrackRow key={item.itemId} track={item}>
@@ -29,10 +43,10 @@ export function Queue({ upcoming, listeners, actions }: Props) {
                 />
               )}
               <div className={styles.actions}>
-                {index > 0 && (
+                {item.addedBy === myId && item !== mine[0] && (
                   <IconButton
-                    label={`Play ${item.title} next`}
-                    onClick={() => attempt(() => actions.playNext(item.itemId))}
+                    label={`Move ${item.title} to the top of your songs`}
+                    onClick={() => attempt(() => actions.moveToTop(item.itemId))}
                   >
                     <IconArrowBarToUp size={20} />
                   </IconButton>

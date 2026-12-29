@@ -223,6 +223,6 @@ func (s *server) removeFromQueue(w http.ResponseWriter, r *http.Request, _ store
 	s.done(w, current.Remove(r.Context(), r.PathValue("item")))
 }
 
-func (s *server) playNext(w http.ResponseWriter, r *http.Request, _ store.User, current *room.Room) {
-	s.done(w, current.PlayNext(r.Context(), r.PathValue("item")))
+func (s *server) moveToTop(w http.ResponseWriter, r *http.Request, user store.User, current *room.Room) {
+	s.done(w, current.MoveToTop(r.Context(), user.ID, r.PathValue("item")))
 }

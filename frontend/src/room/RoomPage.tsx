@@ -75,7 +75,7 @@ export function RoomPage({ me, code }: { me: Me; code: string }) {
         <div className={styles.side}>
           <Listeners listeners={room.listeners} myId={me.id} />
           <AddSongs actions={actions} />
-          <Queue upcoming={room.queue.slice(1)} listeners={room.listeners} actions={actions} />
+          <Queue upcoming={room.queue.slice(1)} listeners={room.listeners} myId={me.id} actions={actions} />
         </div>
       </main>
     </div>

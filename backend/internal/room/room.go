@@ -123,16 +123,14 @@ func (r *Room) Seek(ctx context.Context, itemID string, position time.Duration) 
 	})
 }
 
-// Add returns how many of the songs still fit into the queue.
+// Add returns how many of the songs still fit into the queue of the person.
 func (r *Room) Add(ctx context.Context, personID string, tracks []spotify.Track) (added int, err error) {
 	items := make([]Item, len(tracks))
 	for i, track := range tracks {
 		items[i] = Item{ID: rand.Text(), Track: track, AddedBy: personID}
 	}
 	err = r.change(ctx, func(s *State, _ time.Time) error {
-		before := len(s.Queue)
-		s.Add(items)
-		if added = len(s.Queue) - before; added == 0 && len(items) > 0 {
+		if added = s.Add(personID, items); added == 0 && len(items) > 0 {
 			return ErrQueueFull
 		}
 		return nil
@@ -141,16 +139,16 @@ func (r *Room) Add(ctx context.Context, personID string, tracks []spotify.Track)
 }
 
 func (r *Room) Remove(ctx context.Context, itemID string) error {
-	return r.changeUpcoming(ctx, itemID, (*State).Remove)
+	return r.changeUpcoming(ctx, func(s *State) bool { return s.Remove(itemID) })
 }
 
-func (r *Room) PlayNext(ctx context.Context, itemID string) error {
-	return r.changeUpcoming(ctx, itemID, (*State).PlayNext)
+func (r *Room) MoveToTop(ctx context.Context, personID, itemID string) error {
+	return r.changeUpcoming(ctx, func(s *State) bool { return s.MoveToTop(personID, itemID) })
 }
 
-func (r *Room) changeUpcoming(ctx context.Context, itemID string, apply func(*State, string) bool) error {
+func (r *Room) changeUpcoming(ctx context.Context, apply func(*State) (found bool)) error {
 	return r.change(ctx, func(s *State, _ time.Time) error {
-		if !apply(s, itemID) {
+		if !apply(s) {
 			return ErrUnknownItem
 		}
 		return nil

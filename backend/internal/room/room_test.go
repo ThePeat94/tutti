@@ -290,7 +290,7 @@ func TestQueueChangesDoNotInterruptTheSong(t *testing.T) {
 
 		p.must(p.room.Remove(p.ctx, p.itemID("b")))
 		p.add("d")
-		p.must(p.room.PlayNext(p.ctx, p.itemID("d")))
+		p.must(p.room.MoveToTop(p.ctx, "ada", p.itemID("d")))
 		p.after(time.Minute)
 		if commands := p.players["ada"].Commands(); len(commands) != 0 {
 			t.Errorf("interrupted by %v", commands)

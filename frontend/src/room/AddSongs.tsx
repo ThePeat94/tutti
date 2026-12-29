@@ -93,7 +93,8 @@ function Playlists({ actions }: { actions: RoomApi }) {
     dialog.current?.close();
     return attempt(async () => {
       const { added } = await actions.addPlaylist(playlist.id);
-      notify(`Added ${added} ${added === 1 ? 'song' : 'songs'} from ${playlist.name}`);
+      const count = added < playlist.tracks ? `${added} of ${playlist.tracks}` : added;
+      notify(`Added ${count} ${playlist.tracks === 1 ? 'song' : 'songs'} from ${playlist.name}`);
     });
   };
   return (

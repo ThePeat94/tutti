@@ -1,6 +1,7 @@
 package room
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -72,22 +73,77 @@ func TestSkipKeepsAPausedRoomPaused(t *testing.T) {
 
 func TestQueueChangesLeaveTheCurrentSongAlone(t *testing.T) {
 	s := playing(song("a", time.Minute), song("b", time.Minute), song("c", time.Minute))
-	if !s.PlayNext("c") || queueIDs(s) != "acb" {
+	if !s.MoveToTop("", "c") || queueIDs(s) != "acb" {
 		t.Errorf("queue = %s", queueIDs(s))
 	}
 	if !s.Remove("b") || queueIDs(s) != "ac" {
 		t.Errorf("queue = %s", queueIDs(s))
 	}
-	if s.Remove("a") || s.PlayNext("a") || s.Remove("unknown") {
+	if s.Remove("a") || s.MoveToTop("", "a") || s.Remove("unknown") {
 		t.Error("only upcoming songs can be changed")
 	}
 }
 
-func TestQueueHasALimit(t *testing.T) {
+// add names the songs after the person: a1, a2 and so on.
+func (s *State) add(person string, numbers ...string) {
+	var items []Item
+	for _, number := range numbers {
+		item := song(person+number, time.Minute)
+		item.AddedBy = person
+		items = append(items, item)
+	}
+	s.Add(person, items)
+}
+
+func order(s State) string {
+	var ids []string
+	for _, item := range s.Queue {
+		ids = append(ids, item.ID)
+	}
+	return strings.Join(ids, " ")
+}
+
+func TestEveryoneTakesTurns(t *testing.T) {
 	var s State
-	s.Add(make([]Item, maxQueue-1))
-	s.Add(make([]Item, 5))
-	if len(s.Queue) != maxQueue {
-		t.Errorf("%d songs", len(s.Queue))
+	want := func(step, expected string) {
+		t.Helper()
+		if got := order(s); got != expected {
+			t.Errorf("%s: queue = %s, want %s", step, got, expected)
+		}
+	}
+	s.add("a", "1", "2", "3", "4")
+	want("one person", "a1 a2 a3 a4")
+	s.add("b", "1", "2")
+	want("a second person", "a1 b1 a2 b2 a3 a4")
+	s.add("c", "1", "2")
+	want("a third person", "a1 b1 c1 a2 b2 c2 a3 a4")
+
+	s.Skip(start)
+	s.add("b", "3")
+	want("the turns go on after a skip", "b1 c1 a2 b2 c2 a3 b3 a4")
+	s.Remove("c1")
+	want("the turn stays when a song is removed", "b1 c2 a2 b2 a3 b3 a4")
+	if !s.MoveToTop("a", "a4") {
+		t.Error("a4 was not found")
+	}
+	want("only the own songs move", "b1 c2 a4 b2 a2 b3 a3")
+	if s.MoveToTop("a", "b3") {
+		t.Error("a moved a song of b")
+	}
+}
+
+func TestOnePersonCannotFillTheQueue(t *testing.T) {
+	var s State
+	if s.Add("a", make([]Item, maxSongs-1)) != maxSongs-1 {
+		t.Error("the songs do not fit")
+	}
+	for i := range s.Queue {
+		s.Queue[i].AddedBy = "a"
+	}
+	if added := s.Add("a", make([]Item, 5)); added != 1 {
+		t.Errorf("added %d songs", added)
+	}
+	if added := s.Add("b", make([]Item, 5)); added != 5 {
+		t.Errorf("added %d songs of somebody else", added)
 	}
 }

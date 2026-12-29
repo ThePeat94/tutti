@@ -91,7 +91,7 @@ export function roomApi(code: string) {
     rejoin: (deviceId = '') => post('/rejoin', { deviceId }),
     addTrack: (id: string) => post<{ added: number }>('/queue', { trackIds: [id] }),
     addPlaylist: (playlistId: string) => post<{ added: number }>('/queue', { playlistId }),
-    playNext: (itemId: string) => post(`/queue/${itemId}/next`),
+    moveToTop: (itemId: string) => post(`/queue/${itemId}/top`),
     remove: (itemId: string) => request<void>('DELETE', `/rooms/${code}/queue/${itemId}`),
   };
 }

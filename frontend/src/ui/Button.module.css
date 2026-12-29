@@ -22,6 +22,10 @@
   background: transparent;
 }
 
+.quiet[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+
 .quiet:hover {
   border-color: var(--ink-soft);
 }

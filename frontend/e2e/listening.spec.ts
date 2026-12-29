@@ -39,6 +39,35 @@ test('two people listen to the same queue', async ({ visit }) => {
   await expect(nowPlaying(ben)).toHaveText('Harbour Lights');
 });
 
+test('everyone takes turns with their own songs', async ({ visit }) => {
+  const ada = await visit('ada');
+  await ada.getByRole('button', { name: 'Start a room' }).click();
+  await expect(ada).toHaveURL(/\/r\/\w+/);
+  await addSong(ada, 'Copper Sky');
+  await addSong(ada, 'Intermission');
+  await addSong(ada, 'Night Bus Home');
+  const ben = await visit('ben', new URL(ada.url()).pathname);
+  await ben.getByRole('button', { name: 'Join the room' }).click();
+  await addSong(ben, 'Harbour Lights');
+
+  const upNext = ben.getByRole('region', { name: 'Up next' });
+  await expect(upNext.getByRole('listitem')).toContainText([
+    'Harbour Lights',
+    'Intermission',
+    'Night Bus Home',
+  ]);
+  await upNext.getByRole('button', { name: 'Only mine' }).click();
+  await expect(upNext.getByRole('listitem')).toHaveCount(1);
+
+  await ada.getByRole('button', { name: 'Move Night Bus Home to the top of your songs' }).click();
+  await upNext.getByRole('button', { name: 'Only mine' }).click();
+  await expect(upNext.getByRole('listitem')).toContainText([
+    'Harbour Lights',
+    'Night Bus Home',
+    'Intermission',
+  ]);
+});
+
 test('someone whose app was closed gets back in', async ({ visit }) => {
   const ada = await visit('ada');
   await ada.getByRole('button', { name: 'Start a room' }).click();

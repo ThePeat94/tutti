@@ -17,8 +17,9 @@ each other. Songs, artists and covers in the pictures are made up.
 
 ## What it does
 
-- **Share a queue.** Search for songs, paste a link or add a whole playlist. Everyone in the room can play, pause and
-  skip.
+- **Take turns.** Everyone has their own queue: search for songs, paste a link or add a playlist. Tutti plays one song
+  of each person in turn, so a long playlist does not push out the others.
+- **Control it together.** Everyone in the room can play, pause and skip.
 - **Stay together.** Tutti measures how fast each app reacts and sends commands earlier to slow ones.
 - **Leave people alone.** Whoever pauses or plays something else drops out without disturbing the others, and rejoins
   with one tap.

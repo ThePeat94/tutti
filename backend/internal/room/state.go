@@ -13,7 +13,7 @@ const (
 	// Commands need a moment to reach every Spotify app. Starting the clock
 	// slightly later keeps the first notes of a song audible.
 	startDelay = 600 * time.Millisecond
-	maxQueue   = 500
+	maxSongs   = 100 // per person
 )
 
 type Item struct {
@@ -23,7 +23,9 @@ type Item struct {
 }
 
 // State is the queue and the clock of a room. The first item is the current
-// song. Nobody has to press anything at the end of a song: the position follows
+// song. After it, everyone who has added songs gets one turn after the other.
+//
+// Nobody has to press anything at the end of a song: the position follows
 // from the time since the start.
 type State struct {
 	Playing  bool
@@ -106,32 +108,97 @@ func (s *State) Seek(position time.Duration, now time.Time) {
 	}
 }
 
-func (s *State) Add(items []Item) {
-	free := max(0, maxQueue-len(s.Queue))
-	s.Queue = append(s.Queue, items[:min(len(items), free)]...)
+// Add appends songs to the ones of a person, as far as they fit.
+func (s *State) Add(person string, items []Item) (added int) {
+	free := maxSongs
+	for _, item := range s.Queue {
+		if item.AddedBy == person {
+			free--
+		}
+	}
+	added = min(len(items), max(0, free))
+	s.Queue = append(s.Queue, items[:added]...)
+	s.takeTurns()
+	return added
 }
 
-// upcoming finds a song that has not started yet.
-func (s *State) upcoming(id string) int {
-	index := slices.IndexFunc(s.Queue, func(item Item) bool { return item.ID == id })
-	return max(0, index)
+// takeTurns sorts the upcoming songs. The order of the turns stays, and so does
+// the order that everyone has chosen for their own songs.
+func (s *State) takeTurns() {
+	if len(s.Queue) == 0 {
+		return
+	}
+	var turns []string
+	songs := map[string][]Item{}
+	for _, item := range s.Queue[1:] {
+		if !slices.Contains(turns, item.AddedBy) {
+			turns = append(turns, item.AddedBy)
+		}
+		songs[item.AddedBy] = append(songs[item.AddedBy], item)
+	}
+	if now := slices.Index(turns, s.Queue[0].AddedBy); now >= 0 {
+		turns = append(slices.Delete(turns, now, now+1), s.Queue[0].AddedBy)
+	}
+
+	queue := make([]Item, 1, len(s.Queue))
+	queue[0] = s.Queue[0]
+	for len(queue) < len(s.Queue) {
+		for _, person := range turns {
+			if own := songs[person]; len(own) > 0 {
+				queue, songs[person] = append(queue, own[0]), own[1:]
+			}
+		}
+	}
+	s.Queue = queue
 }
 
+// rearrange changes the upcoming songs of one person and leaves the turns of
+// everyone else alone.
+func (s *State) rearrange(person string, change func(own []Item) []Item) {
+	if len(s.Queue) == 0 {
+		return
+	}
+	var own []Item
+	for _, item := range s.Queue[1:] {
+		if item.AddedBy == person {
+			own = append(own, item)
+		}
+	}
+	own = change(own)
+	queue := s.Queue[:1:1]
+	for _, item := range s.Queue[1:] {
+		if item.AddedBy != person {
+			queue = append(queue, item)
+		} else if len(own) > 0 {
+			queue, own = append(queue, own[0]), own[1:]
+		}
+	}
+	s.Queue = queue
+}
+
+// Remove takes out a song that has not started yet, no matter who added it.
 func (s *State) Remove(id string) (found bool) {
-	index := s.upcoming(id)
-	if index > 0 {
-		s.Queue = slices.Delete(s.Queue, index, index+1)
+	index := slices.IndexFunc(s.Queue, func(item Item) bool { return item.ID == id })
+	if index < 1 {
+		return false
 	}
-	return index > 0
+	s.rearrange(s.Queue[index].AddedBy, func(own []Item) []Item {
+		return slices.DeleteFunc(own, func(item Item) bool { return item.ID == id })
+	})
+	return true
 }
 
-func (s *State) PlayNext(id string) (found bool) {
-	index := s.upcoming(id)
-	if index > 0 {
-		item := s.Queue[index]
-		s.Queue = slices.Insert(slices.Delete(s.Queue, index, index+1), 1, item)
-	}
-	return index > 0
+// MoveToTop makes a song the next one of the person who added it.
+func (s *State) MoveToTop(person, id string) (found bool) {
+	s.rearrange(person, func(own []Item) []Item {
+		index := slices.IndexFunc(own, func(item Item) bool { return item.ID == id })
+		if found = index >= 0; !found {
+			return own
+		}
+		item := own[index]
+		return slices.Insert(slices.Delete(own, index, index+1), 0, item)
+	})
+	return found
 }
 
 func (s State) clone() State {

@@ -81,7 +81,7 @@ func TestQueueCanBeChanged(t *testing.T) {
 		return strings.Join(ids, " ")
 	}
 	queue := ada.waitFor(code, func(roomBody) bool { return true }).Queue
-	ada.send("POST", room+"/queue/"+queue[2].ItemID+"/next", nil, http.StatusNoContent)
+	ada.send("POST", room+"/queue/"+queue[2].ItemID+"/top", nil, http.StatusNoContent)
 	if got := titles(); got != "demo1 demo3 demo2" {
 		t.Errorf("queue = %s", got)
 	}

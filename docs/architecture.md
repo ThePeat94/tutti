@@ -69,6 +69,9 @@ Browsers reconnect on their own, and every message contains the whole room, so n
 music. Several instances would need to agree on who controls which listener. With five people per Spotify app, that is
 not worth it.
 
+**Everyone's songs take turns.** The room keeps one list, because that is what Spotify needs. The songs of one person in
+it are their own queue: adding, removing and moving only change what they play when it is their turn.
+
 **The queue is one JSON column.** It is always read and written as a whole. A table with positions would add
 transactions and no benefit.
 
