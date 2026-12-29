@@ -441,14 +441,15 @@ func (l *listener) check(ctx context.Context, state State, epoch int) time.Durat
 		want.position, want.remaining = state.PositionAt(seen.At), state.Remaining(seen.At)
 		l.deviceID = seen.Device.ID
 		l.room.setDevice(l, seen.Device.Name)
-		if seen.Shuffle || seen.Repeat {
-			if err := l.player.PlayInOrder(ctx); err != nil {
-				return l.fail(err)
-			}
-		}
 	}
 
 	result, drift := judge(want, seen)
+	if playsOurs := result == inSync || result == seek || result == restart; playsOurs && (seen.Shuffle || seen.Repeat) {
+		// Not vital: if the next song is a wrong one, the next check notices it.
+		if err := l.player.PlayInOrder(ctx); err != nil {
+			l.log.Warn("could not turn off shuffle and repeat", "error", err)
+		}
+	}
 	switch result {
 	case inSync, seek:
 		if first {

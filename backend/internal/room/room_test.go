@@ -611,6 +611,24 @@ func TestShuffleIsTurnedOff(t *testing.T) {
 		if seen, _ := p.players["ada"].Playback(p.ctx); seen.Shuffle {
 			t.Error("shuffle is still on")
 		}
+
+		p.players["ada"].Choose(lookup("own"))
+		p.players["ada"].TurnOnShuffle()
+		p.after(30 * time.Second)
+		if seen, _ := p.players["ada"].Playback(p.ctx); !seen.Shuffle {
+			t.Error("shuffle was turned off in the own music")
+		}
+	})
+}
+
+func TestMusicGoesOnIfShuffleCannotBeTurnedOff(t *testing.T) {
+	inBubble(t, []string{"ada"}, func(p *party) {
+		p.players["ada"].TurnOnShuffle()
+		p.players["ada"].Refuses = []string{"order"}
+		p.add("a", "b")
+		p.play()
+		p.wantHeard("a b", 4*time.Minute, "ada")
+		p.wantStatus("ada", StatusInSync)
 	})
 }
 
