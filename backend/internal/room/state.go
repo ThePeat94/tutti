@@ -122,7 +122,7 @@ func (s *State) PlayNow(person string, items []Item, now time.Time) (added int) 
 	}
 	s.Queue = append([]Item{items[0]}, s.Queue[min(1, len(s.Queue)):]...)
 	if items[0].FromPlaylist {
-		s.rearrange(person, func(own []Item) []Item { return slices.DeleteFunc(own, isFromPlaylist) })
+		s.ReplacePlaylist(person, nil)
 	}
 	s.begin(now)
 	return 1 + s.Add(person, items[1:])
@@ -145,8 +145,9 @@ func (s *State) begin(now time.Time) {
 	s.Playing, s.Position, s.Since = true, 0, now.Add(startDelay)
 }
 
-// Add gives songs to a person, as far as they fit. The ones that someone has
-// picked come before the ones of a playlist, whose end makes space for them.
+// Add gives songs to a person, as far as they fit. First come the ones from the
+// queue in Spotify, as in the app itself, then the ones that someone has picked,
+// and then the ones of a playlist, whose end makes space for the others.
 func (s *State) Add(person string, items []Item) (added int) {
 	if len(items) > 0 && len(s.Queue) == 0 {
 		s.Queue = items[:1:1]
@@ -157,9 +158,12 @@ func (s *State) Add(person string, items []Item) (added int) {
 		space--
 	}
 	s.rearrange(person, func(own []Item) []Item {
-		place := slices.IndexFunc(own, isFromPlaylist)
-		if place < 0 || len(items) == 0 || items[0].FromPlaylist {
-			place = len(own)
+		own = withoutQueued(own, items)
+		place := len(own)
+		if len(items) > 0 {
+			if index := slices.IndexFunc(own, func(item Item) bool { return item.rank() > items[0].rank() }); index >= 0 {
+				place = index
+			}
 		}
 		for last := len(own) - 1; last >= place && len(own)+len(items) > space; last-- {
 			if own[last].FromPlaylist {
@@ -174,6 +178,32 @@ func (s *State) Add(person string, items []Item) (added int) {
 }
 
 func isFromPlaylist(item Item) bool { return item.FromPlaylist }
+
+// withoutQueued removes songs of a playlist that the person wants to hear sooner.
+func withoutQueued(own, items []Item) []Item {
+	return slices.DeleteFunc(own, func(item Item) bool {
+		return item.FromPlaylist && slices.ContainsFunc(items, func(other Item) bool {
+			return other.FromSpotify && other.Track.URI == item.Track.URI
+		})
+	})
+}
+
+// rank is the place of new songs among the ones of the same person.
+func (i Item) rank() int {
+	switch {
+	case i.FromSpotify:
+		return 0
+	case i.FromPlaylist:
+		return 2
+	}
+	return 1
+}
+
+// ReplacePlaylist gives someone other songs instead of the ones of a playlist.
+func (s *State) ReplacePlaylist(person string, items []Item) {
+	s.rearrange(person, func(own []Item) []Item { return slices.DeleteFunc(own, isFromPlaylist) })
+	s.Add(person, items)
+}
 
 // takeTurns sorts the upcoming songs. The order of the turns stays, and so does
 // the order that everyone has chosen for their own songs.
