@@ -53,6 +53,40 @@ test('the arrow keys move a song', async () => {
   expect(titles()).toEqual(['Intermission', 'Copper Sky']);
 });
 
+/** Rows have no height in these tests, so every pixel counts as one place. */
+async function press(title: string) {
+  HTMLElement.prototype.setPointerCapture = vi.fn();
+  await showMine();
+  const handle = screen.getByRole('button', { name: new RegExp(`^Move ${title}`) });
+  fireEvent.pointerDown(handle, { clientY: 300 });
+  return { handle, dragTo: (clientY: number) => fireEvent.pointerMove(handle, { clientY }) };
+}
+
+test('dragging moves a song, touching the handle does not', async () => {
+  const move = vi.fn().mockResolvedValue(undefined);
+  show({ move });
+  const { handle, dragTo } = await press('Copper Sky');
+  dragTo(303);
+  fireEvent.pointerUp(handle);
+  expect(move).not.toHaveBeenCalled();
+
+  fireEvent.pointerDown(handle, { clientY: 300 });
+  dragTo(320);
+  fireEvent.pointerUp(handle);
+  expect(move.mock.calls).toEqual([['item-Copper Sky', 1]]);
+});
+
+test('dragging ends when the songs change meanwhile', async () => {
+  const move = vi.fn().mockResolvedValue(undefined);
+  const update = show({ move });
+  const { handle, dragTo } = await press('Copper Sky');
+  dragTo(320);
+  update({ queue: [...queue, song('Paper Boats')] });
+  dragTo(330);
+  fireEvent.pointerUp(handle);
+  expect(move).not.toHaveBeenCalled();
+});
+
 test('a move that fails is taken back', async () => {
   show({ move: vi.fn().mockRejectedValue(new Error('No connection')) });
   await showMine();

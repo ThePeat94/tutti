@@ -41,20 +41,22 @@ export const room = (change: Partial<LiveRoom> = {}): LiveRoom => ({
   ...change,
 });
 
-/** Shows a part of the room to Ada. */
+/** Shows a part of the room to Ada. The result changes the room. */
 export function renderInRoom(content: ReactNode, change: Partial<LiveRoom> = {}, api: Partial<RoomApi> = {}) {
-  const live = room(change);
-  const actions = { ...roomApi(live.code), ...api };
-  function Room() {
+  const actions = { ...roomApi(room().code), ...api };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  function Room({ live }: { live: LiveRoom }) {
     return <RoomContext value={useRoomValue(live, { id: 'Ada' }, actions)}>{content}</RoomContext>;
   }
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+  const page = (live: LiveRoom) => (
+    <QueryClientProvider client={client}>
       <NoticeProvider>
         <MemoryRouter>
-          <Room />
+          <Room live={live} />
         </MemoryRouter>
       </NoticeProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const { rerender } = render(page(room(change)));
+  return (next: Partial<LiveRoom>) => rerender(page(room({ ...change, ...next })));
 }

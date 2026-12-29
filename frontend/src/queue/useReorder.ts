@@ -5,12 +5,21 @@ type Drag = { id: string; from: number; to: number; offset: number };
 /** The page scrolls while someone drags a row to the edge of the screen, faster towards the end. */
 const edge = 110;
 const fastest = 18; // px per frame
+const threshold = 5; // px that a finger moves when it only taps
 
 /** Lets people drag the rows of a list by a handle, or move them with the arrow keys. */
 export function useReorder(ids: string[], onMove: (id: string, to: number) => void) {
   const [drag, setDrag] = useState<Drag | null>(null);
-  const pointer = useRef({ start: 0, y: 0, row: 1 });
+  const pointer = useRef({ id: '', start: 0, y: 0, row: 1 });
   const dragging = drag !== null;
+
+  const stop = () => {
+    pointer.current.id = '';
+    setDrag(null);
+  };
+  // The places are different ones when a song begins or someone changes the list.
+  const order = ids.join();
+  useEffect(stop, [order]);
 
   const follow = () => {
     const { start, y, row } = pointer.current;
@@ -45,21 +54,26 @@ export function useReorder(ids: string[], onMove: (id: string, to: number) => vo
       if (event.button !== 0) return;
       event.stopPropagation(); // the row would take it for a swipe
       const row = event.currentTarget.closest('li')?.getBoundingClientRect().height || 1;
-      pointer.current = { start: event.clientY + window.scrollY, y: event.clientY, row };
+      pointer.current = { id, start: event.clientY + window.scrollY, y: event.clientY, row };
       event.currentTarget.setPointerCapture(event.pointerId);
-      const from = ids.indexOf(id);
-      setDrag({ id, from, to: from, offset: 0 });
     },
     onPointerMove: (event: PointerEvent<HTMLElement>) => {
-      if (!drag) return;
+      const { id: pressed, start } = pointer.current;
+      if (pressed !== id) return;
       pointer.current.y = event.clientY;
+      if (!drag) {
+        if (Math.abs(event.clientY + window.scrollY - start) < threshold) return;
+        const from = ids.indexOf(id);
+        setDrag({ id, from, to: from, offset: 0 });
+      }
       follow();
     },
     onPointerUp: () => {
       if (drag && drag.from !== drag.to) onMove(drag.id, drag.to);
-      setDrag(null);
+      stop();
     },
-    onPointerCancel: () => setDrag(null),
+    onPointerCancel: stop,
+    onLostPointerCapture: stop,
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
       const from = ids.indexOf(id);
       const to = { ArrowUp: from - 1, ArrowDown: from + 1, Home: 0, End: ids.length - 1 }[event.key];
