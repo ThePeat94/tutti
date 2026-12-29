@@ -6,6 +6,7 @@ import { type Me, roomApi } from '../api.ts';
 import { Button, IconButton } from '../ui/Button.tsx';
 import { useAttempt, useNotice } from '../ui/notice.tsx';
 import { meKey } from '../useMe.ts';
+import { AddSongs } from './AddSongs.tsx';
 import { Listeners } from './Listeners.tsx';
 import { NowPlaying } from './NowPlaying.tsx';
 import { Queue } from './Queue.tsx';
@@ -70,6 +71,7 @@ export function RoomPage({ me, code }: { me: Me; code: string }) {
         </div>
         <div className={styles.side}>
           <Listeners listeners={room.listeners} myId={me.id} />
+          <AddSongs actions={actions} />
           <Queue upcoming={room.queue.slice(1)} listeners={room.listeners} actions={actions} />
         </div>
       </main>
