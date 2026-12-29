@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { api, loginUrl } from '../api.ts';
 import { Button, ButtonLink } from '../ui/Button.tsx';
 import { useAttempt } from '../ui/notice.tsx';
@@ -21,7 +21,9 @@ export function MyStatus() {
     case 'paused':
       return (
         <Hint title={title} action={rejoin}>
-          The room plays on. Press play in Spotify or rejoin here.
+          {room.playing
+            ? 'The room plays on. Press play in Spotify or rejoin here.'
+            : 'Rejoin to hear the room when it plays again.'}
         </Hint>
       );
     case 'elsewhere':
@@ -65,31 +67,54 @@ export function MyStatus() {
   }
 }
 
-/** After ten minutes, the devices are only checked when someone returns to the page. */
-const maxChecks = 60;
+/** A page that someone has forgotten should not ask Spotify all night. */
+const patience = 10 * 60_000;
 
 function ChooseDevice() {
   const { actions } = useCurrentRoom();
   const attempt = useAttempt();
-  const { data: devices = [] } = useQuery({
+  const [looking, setLooking] = useState(true);
+  useEffect(() => {
+    if (!looking) return;
+    const timer = setTimeout(() => setLooking(false), patience);
+    return () => clearTimeout(timer);
+  }, [looking]);
+  const { data: devices = [], refetch } = useQuery({
     queryKey: ['devices'],
     queryFn: api.devices,
-    refetchInterval: ({ state }) => state.dataUpdateCount < maxChecks && 10_000,
+    refetchInterval: looking && 10_000,
     refetchOnWindowFocus: true,
     staleTime: 0,
   });
+
+  if (devices.length > 0) {
+    return (
+      <Hint
+        title="Where do you want to listen?"
+        action={devices.map((device) => (
+          <Button key={device.id} onClick={() => attempt(() => actions.rejoin(device.id))}>
+            {device.name}
+          </Button>
+        ))}
+      >
+        These devices have Spotify open.
+      </Hint>
+    );
+  }
+  if (looking) {
+    return (
+      <Hint title={awayTitles.no_device}>
+        Start the app on your phone or computer. It shows up here within a few seconds.
+      </Hint>
+    );
+  }
+  const lookAgain = () => {
+    setLooking(true);
+    refetch();
+  };
   return (
-    <Hint
-      title={devices.length > 0 ? 'Where do you want to listen?' : awayTitles.no_device}
-      action={devices.map((device) => (
-        <Button key={device.id} onClick={() => attempt(() => actions.rejoin(device.id))}>
-          {device.name}
-        </Button>
-      ))}
-    >
-      {devices.length > 0
-        ? 'These devices have Spotify open.'
-        : 'Start the app on your phone or computer. It shows up here within a few seconds.'}
+    <Hint title={awayTitles.no_device} action={<Button onClick={lookAgain}>Look again</Button>}>
+      Start the app on your phone or computer first.
     </Hint>
   );
 }

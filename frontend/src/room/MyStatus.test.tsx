@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { api, type Listener } from '../api.ts';
@@ -44,14 +44,21 @@ test('lets me choose between my devices', async () => {
   expect(actions.rejoin).toHaveBeenCalledWith('2');
 });
 
-test('stops looking for devices after a while', async () => {
+test('looks for devices for ten minutes, or when I ask for it', async () => {
   vi.useFakeTimers();
+  const passes = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
   const devices = vi.spyOn(api, 'devices').mockResolvedValue([]);
   devices.mockClear();
   show({ status: 'no_device' });
-  await vi.advanceTimersByTimeAsync(3_600_000);
+  await passes(600_000);
+  await passes(3_600_000);
+  expect(devices.mock.calls.length).toBeLessThan(65);
+
+  devices.mockResolvedValue([{ id: '1', name: 'Phone', type: 'Smartphone' }]);
+  fireEvent.click(screen.getByRole('button', { name: 'Look again' }));
+  await passes(0);
+  expect(screen.getByRole('button', { name: 'Phone' })).toBeTruthy();
   vi.useRealTimers();
-  expect(devices).toHaveBeenCalledTimes(60);
 });
 
 test('returns to the room after a new login', () => {
