@@ -8,7 +8,13 @@ import { useCurrentRoom } from '../room/RoomContext.ts';
 import styles from './Library.module.css';
 import { PageHeader } from './PageHeader.tsx';
 
-export const usePlaylists = () => useQuery({ queryKey: ['playlists'], queryFn: api.playlists });
+export const usePlaylists = () =>
+  useQuery({
+    queryKey: ['playlists'],
+    queryFn: api.playlists,
+    staleTime: 60_000,
+    refetchOnWindowFocus: true, // someone may come back from Spotify with a new one
+  });
 
 export function Library() {
   const { data: playlists, error } = usePlaylists();

@@ -13,5 +13,7 @@ export function useMe() {
         throw error;
       }),
     retry: 2,
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
   });
 }

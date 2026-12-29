@@ -8,7 +8,9 @@ import { BrowserRouter } from 'react-router';
 import { App } from './App.tsx';
 import { NoticeProvider } from './ui/notice.tsx';
 
-const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+// Most answers come from Spotify, which allows the server only so many requests per day.
+const queries = { retry: false, staleTime: 10 * 60_000, refetchOnWindowFocus: false };
+const queryClient = new QueryClient({ defaultOptions: { queries } });
 
 createRoot(document.getElementById('root') as HTMLElement).render(
   <StrictMode>
