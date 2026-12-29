@@ -88,3 +88,26 @@ jobs:
       - run: curl --fail --silent --show-error http://127.0.0.1:8080/api/health
       - run: docker compose -f compose.demo.yaml logs
         if: failure()
+      - run: docker compose -f compose.demo.yaml down
+
+      - name: Start compose.yaml with HTTPS
+        env: &settings
+          PUBLIC_URL: https://tutti.local # Caddy signs such a name itself
+          COMPOSE_PROFILES: https
+          TUTTI_VERSION: test
+          SPOTIFY_CLIENT_ID: only-for-this-test
+          SPOTIFY_CLIENT_SECRET: only-for-this-test
+          APP_SECRET: only-for-this-test-only-for-this-test
+          POSTGRES_PASSWORD: only-for-this-test
+        run: |
+          docker compose up -d --build --wait
+          health=$(curl --fail --silent --show-error --insecure --retry 10 --retry-all-errors --retry-delay 1 \
+            --resolve tutti.local:443:127.0.0.1 https://tutti.local/api/health)
+          test "$health" = '{"status":"ok","version":"test"}'
+      - name: Read the version from the label
+        run: |
+          label=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' ghcr.io/thepeat94/tutti:test)
+          test "$label" = test
+      - run: docker compose logs
+        if: failure()
+        env: *settings
