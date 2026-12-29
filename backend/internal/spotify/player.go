@@ -67,22 +67,34 @@ func (s *Session) Playback(ctx context.Context) (*Playback, error) {
 	return playback, nil
 }
 
-// Queue returns up to 20 songs that the app plays next: first the ones that the
+// QueueLimit is the number of songs that Spotify shows from a longer queue.
+const QueueLimit = 20
+
+// Queue is what an app plays after the current song: first the songs that the
 // person has queued themselves, then the rest of the loaded list.
-func (s *Session) Queue(ctx context.Context) ([]Track, error) {
+type Queue struct {
+	Current Track
+	Next    []Track
+}
+
+func (s *Session) Queue(ctx context.Context) (*Queue, error) {
 	var body struct {
-		Queue []trackBody `json:"queue"`
+		Current *trackBody  `json:"currently_playing"`
+		Queue   []trackBody `json:"queue"`
 	}
 	if err := s.call(ctx, http.MethodGet, "/me/player/queue", nil, nil, &body); err != nil {
 		return nil, err
 	}
-	tracks := make([]Track, len(body.Queue))
+	queue := &Queue{Next: make([]Track, len(body.Queue))}
+	if body.Current != nil {
+		queue.Current = body.Current.track()
+	}
 	for i, item := range body.Queue {
-		if tracks[i] = item.track(); !item.playable() {
-			tracks[i].ID = "" // a podcast or a local file
+		if queue.Next[i] = item.track(); !item.playable() {
+			queue.Next[i].ID = "" // a podcast or a local file
 		}
 	}
-	return tracks, nil
+	return queue, nil
 }
 
 // Devices lists the open Spotify apps that can be controlled.

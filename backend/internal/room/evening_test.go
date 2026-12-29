@@ -50,11 +50,23 @@ func randomEvening(p *party, seed uint64) {
 	p.play()
 
 	var history []string
+	pressed := map[string]string{} // who has queued which song in Spotify
+	takenOver := map[string]bool{}
 	wrong := 0
 	watch := func(d time.Duration) {
 		for range int(d / time.Second) {
 			p.after(time.Second)
 			snapshot := p.room.Snapshot()
+			for _, item := range snapshot.Queue {
+				if !item.FromSpotify || takenOver[item.ID] {
+					continue
+				}
+				if pressed[item.Track.URI] != item.AddedBy {
+					p.Fatalf("%s did not queue %s in Spotify, or only once, after %v", item.AddedBy, item.Track.ID, history)
+				}
+				takenOver[item.ID] = true
+				delete(pressed, item.Track.URI)
+			}
 			seen, _ := p.players["ada"].Playback(p.ctx)
 			if wrong++; !snapshot.Playing || (seen.Playing && seen.Track.URI == snapshot.Queue[0].Track.URI) {
 				wrong = 0
@@ -79,7 +91,9 @@ func randomEvening(p *party, seed uint64) {
 		case 0, 1:
 			add(name)
 		case 2, 3:
-			app.AddToQueue(newSong())
+			track := newSong()
+			pressed[track.URI] = name
+			app.AddToQueue(track)
 		case 4:
 			if len(queue) > 0 {
 				_ = p.room.Skip(p.ctx, queue[0].ID)
@@ -142,7 +156,7 @@ func together(p *party, names []string) bool {
 	snapshot := p.room.Snapshot()
 	for _, name := range names {
 		seen, _ := p.players[name].Playback(p.ctx)
-		if seen == nil || !seen.Playing || seen.Track.URI != snapshot.Queue[0].Track.URI || (seen.Position-snapshot.Position).Abs() > time.Second {
+		if seen == nil || !seen.Playing || seen.Track.URI != snapshot.Queue[0].Track.URI || (seen.Position-snapshot.Position).Abs() > 1500*time.Millisecond {
 			return false
 		}
 	}

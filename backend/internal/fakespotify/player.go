@@ -56,19 +56,19 @@ func (p *Player) Playback(context.Context) (*spotify.Playback, error) {
 	return seen, nil
 }
 
-func (p *Player) Queue(context.Context) ([]spotify.Track, error) {
+func (p *Player) Queue(context.Context) (*spotify.Queue, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.failure != nil {
 		return nil, p.failure
 	}
-	p.roll(time.Now())
-	queue := slices.Clone(p.queued)
-	if len(p.list) > 0 {
-		queue = append(queue, p.list[p.index+1:]...)
+	if len(p.list) == 0 {
+		return &spotify.Queue{Next: slices.Clone(p.queued)}, nil
 	}
+	p.roll(time.Now())
+	queue := append(slices.Clone(p.queued), p.list[p.index+1:]...)
 	queue = append(queue, Autoplay)
-	return queue[:min(len(queue), 20)], nil
+	return &spotify.Queue{Current: p.current(), Next: queue[:min(len(queue), spotify.QueueLimit)]}, nil
 }
 
 func (p *Player) current() spotify.Track {

@@ -34,7 +34,7 @@ const (
 // Player controls the Spotify app of one person.
 type Player interface {
 	Playback(ctx context.Context) (*spotify.Playback, error)
-	Queue(ctx context.Context) ([]spotify.Track, error)
+	Queue(ctx context.Context) (*spotify.Queue, error)
 	Devices(ctx context.Context) ([]spotify.Device, error)
 	Play(ctx context.Context, uris []string, position time.Duration, deviceID string) error
 	Resume(ctx context.Context) error
@@ -391,9 +391,17 @@ func (l *listener) lookAtQueue(ctx context.Context, state State) {
 		}
 		return
 	}
-	queued, ok := l.upcoming.queuedIn(queue)
+	if !plays(&spotify.Playback{Track: queue.Current}, l.upcoming.current) {
+		// The app is a moment ahead or behind, so our own songs could look like
+		// queued by the person.
+		if state.clock(now) < boundary {
+			l.nextLook = now.Add(settleTime)
+		}
+		return
+	}
+	queued, ok := l.upcoming.queuedIn(queue.Next)
 	if !ok {
-		l.log.Info("the queue in Spotify does not contain the loaded songs", "songs", len(queue))
+		l.log.Info("the queue in Spotify does not contain the loaded songs", "songs", len(queue.Next))
 		return
 	}
 	added := l.upcoming.newIn(queued)

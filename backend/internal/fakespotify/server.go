@@ -235,11 +235,15 @@ func (s *Server) playback(w http.ResponseWriter, r *http.Request, id string) {
 
 func (s *Server) queue(w http.ResponseWriter, r *http.Request, id string) {
 	queue, _ := s.players[id].Queue(r.Context())
-	items := make([]any, len(queue))
-	for i, track := range queue {
+	items := make([]any, len(queue.Next))
+	for i, track := range queue.Next {
 		items[i] = trackJSON(track)
 	}
-	reply(w, http.StatusOK, map[string]any{"currently_playing": nil, "queue": items})
+	body := map[string]any{"currently_playing": nil, "queue": items}
+	if queue.Current.ID != "" {
+		body["currently_playing"] = trackJSON(queue.Current)
+	}
+	reply(w, http.StatusOK, body)
 }
 
 func (s *Server) devices(w http.ResponseWriter, r *http.Request, id string) {

@@ -65,13 +65,16 @@ func TestQueueMarksWhatIsNotASong(t *testing.T) {
 		if r.Method+r.URL.Path != "GET/me/player/queue" {
 			t.Errorf("%s %s", r.Method, r.URL)
 		}
-		_, _ = io.WriteString(w, `{"currently_playing":null,"queue":[
+		_, _ = io.WriteString(w, `{"currently_playing":{"id":"0","uri":"spotify:track:0","name":"Zero","duration_ms":1000},"queue":[
 			{"id":"1","uri":"spotify:track:1","type":"track","name":"One","duration_ms":1000},
 			{"id":"2","uri":"spotify:episode:2","type":"episode","name":"Podcast","duration_ms":1000}]}`)
 	})
 	queue, err := session.Queue(t.Context())
-	if err != nil || len(queue) != 2 || queue[0].ID != "1" || queue[1].ID != "" || queue[1].URI != "spotify:episode:2" {
-		t.Errorf("queue = %+v, %v", queue, err)
+	if err != nil || queue.Current.ID != "0" || len(queue.Next) != 2 {
+		t.Fatalf("queue = %+v, %v", queue, err)
+	}
+	if song, podcast := queue.Next[0], queue.Next[1]; song.ID != "1" || podcast.ID != "" || podcast.URI != "spotify:episode:2" {
+		t.Errorf("queue = %+v", queue)
 	}
 }
 

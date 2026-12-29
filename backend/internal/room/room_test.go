@@ -3,6 +3,7 @@ package room
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -418,6 +419,35 @@ func TestTheQueueInSpotifyDoesNotDisturbTheRoom(t *testing.T) {
 			t.Errorf("queue = %s", got)
 		}
 		p.wantHeard("a x b c d", 13*time.Minute, "ada", "ben")
+	})
+}
+
+func TestAnAppThatLagsBehindDoesNotQueueOurSongs(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a", "b", "c")
+		p.play()
+		p.after(30 * time.Second)
+		p.must(p.room.Seek(p.ctx, p.itemID("a"), 3*time.Minute-2200*time.Millisecond))
+		p.after(time.Second)
+		p.players["ben"].Jump(-2 * time.Second)
+		p.after(30 * time.Second)
+		if got := p.order(); got != "b c" {
+			t.Errorf("queue = %s", got)
+		}
+	})
+}
+
+func TestALongQueueInSpotifyDoesNotDisturbTheRoom(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		for i := range 30 { // Spotify only shows 20 of them
+			p.players["ben"].AddToQueue(lookup(fmt.Sprint(i)))
+		}
+		p.add("a", "b", "c")
+		p.play()
+		p.wantHeard("a b c", 8*time.Minute, "ada", "ben")
+		if got := p.order(); got != "c" {
+			t.Errorf("queue = %s", got)
+		}
 	})
 }
 

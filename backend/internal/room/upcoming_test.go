@@ -1,0 +1,59 @@
+package room
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/ThePeat94/spotify-sync/internal/spotify"
+)
+
+func tracks(ids string) (tracks []spotify.Track) {
+	for _, id := range strings.Fields(ids) {
+		tracks = append(tracks, lookup("spotify:track:"+id))
+	}
+	return tracks
+}
+
+func ids(tracks []spotify.Track) string {
+	var ids []string
+	for _, track := range tracks {
+		ids = append(ids, track.ID)
+	}
+	return strings.Join(ids, " ")
+}
+
+// The app plays a, and our list goes on with b and c.
+func TestSongsThatThePersonHasQueued(t *testing.T) {
+	for name, test := range map[string]struct {
+		known, played, seen string
+		queued, added       string
+		hidden              bool
+	}{
+		"nothing":                          {seen: "b c c auto"},
+		"a new song":                       {seen: "x b c c auto", queued: "x", added: "x"},
+		"only the second one is new":       {known: "x", seen: "x y b c c auto", queued: "x y", added: "y"},
+		"the same song twice":              {known: "x", seen: "x x b c c", queued: "x x", added: "x"},
+		"a song that is in our list":       {seen: "c b c c", queued: "c", added: "c"},
+		"it is next in our list anyway":    {known: "x b", seen: "x b b c c", queued: "x b"},
+		"the app has not moved on yet":     {played: "x", seen: "x y b c c", queued: "x y", added: "y"},
+		"removed in the app":               {known: "x", seen: "b c c"},
+		"our list is not in sight":         {known: "x", seen: "x y z", hidden: true},
+		"no answer is not a different one": {known: "x", seen: ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var u upcoming
+			u.load(listFor([]Item{{Track: tracks("a")[0]}, {Track: tracks("b")[0]}, {Track: tracks("c")[0]}}))
+			u.setQueued(tracks(test.known))
+			if test.played != "" {
+				u.played = tracks(test.played)[0].URI
+			}
+			queued, ok := u.queuedIn(tracks(test.seen))
+			if ids(queued) != test.queued || u.hidden != test.hidden || ok == (test.hidden || test.seen == "") {
+				t.Errorf("queued = %q, hidden = %v, ok = %v", ids(queued), u.hidden, ok)
+			}
+			if added := ids(u.newIn(queued)); added != test.added {
+				t.Errorf("added = %q", added)
+			}
+		})
+	}
+}

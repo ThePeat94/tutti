@@ -13,6 +13,8 @@ type upcoming struct {
 	loaded  []Item
 	index   int      // of the last song that came from the list
 	queued  []string // URIs, all of them are in the queue of the room already
+	played  string   // the last one that left queued, until a look confirms it
+	hidden  bool     // our list is not in sight, so something else comes next
 }
 
 // listFor ends with a repeated song. It never plays, but it marks the end of
@@ -23,7 +25,7 @@ func listFor(queue []Item) []Item {
 }
 
 func (u *upcoming) load(songs []Item) {
-	u.current, u.loaded, u.index = songs[0], songs, 0
+	u.current, u.loaded, u.index, u.hidden = songs[0], songs, 0, false
 }
 
 // forget is for apps that have been closed or that play something else now.
@@ -36,7 +38,7 @@ func (u *upcoming) isCurrent(item Item) bool {
 }
 
 func (u *upcoming) isNext(item Item) bool {
-	if u.loaded == nil {
+	if u.loaded == nil || u.hidden {
 		return false
 	}
 	if len(u.queued) > 0 {
@@ -49,7 +51,7 @@ func (u *upcoming) isNext(item Item) bool {
 func (u *upcoming) advance(item Item) (fromQueue bool) {
 	u.current = item
 	if len(u.queued) > 0 {
-		u.queued = u.queued[1:]
+		u.played, u.queued = u.queued[0], u.queued[1:]
 		return true
 	}
 	u.index++
@@ -61,31 +63,56 @@ func (u *upcoming) knows(seen *spotify.Playback) bool {
 }
 
 // queuedIn returns the songs before the rest of our list. It gives up if the
-// list is not there, because then the songs may come from anywhere.
+// list is not there, because then the songs may come from anywhere: a long
+// queue of the person, or an album that they have started.
 func (u *upcoming) queuedIn(queue []spotify.Track) (queued []spotify.Track, ok bool) {
 	if u.index+1 >= len(u.loaded) {
 		return nil, false
 	}
+	defer func() { u.hidden = !ok && len(queue) > 0 }()
 	rest := u.loaded[u.index+1:]
-	rest = rest[:min(len(rest), 3)] // enough to tell a queued song from the same one in the list
 	for start := range queue {
-		matches := true
-		for i := 0; i < len(rest) && start+i < len(queue); i++ {
-			if !plays(&spotify.Playback{Track: queue[start+i]}, rest[i]) {
-				matches = false
-				break
-			}
+		if !begins(queue[start:], rest) {
+			continue
 		}
-		if matches {
+		if !ok {
+			queued, ok = queue[:start], true
+		}
+		// The list may begin at several places if someone has queued the song that
+		// is next anyway. Then the place that fits the last look is the right one.
+		if u.startsWithQueued(queue[:start]) {
 			return queue[:start], true
 		}
 	}
-	return nil, false
+	return queued, ok
+}
+
+// begins compares a few songs, enough to tell a queued one from the same one in
+// the list.
+func begins(queue []spotify.Track, list []Item) bool {
+	for i := range min(len(queue), len(list), 3) {
+		if !plays(&spotify.Playback{Track: queue[i]}, list[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func (u *upcoming) startsWithQueued(queue []spotify.Track) bool {
+	if len(queue) < len(u.queued) {
+		return false
+	}
+	for i, uri := range u.queued {
+		if queue[i].URI != uri {
+			return false
+		}
+	}
+	return true
 }
 
 // newIn returns the songs that were not queued at the last look.
 func (u *upcoming) newIn(queued []spotify.Track) []spotify.Track {
-	known := slices.Clone(u.queued)
+	known := append(slices.Clone(u.queued), u.played)
 	var added []spotify.Track
 	for _, track := range queued {
 		if index := slices.Index(known, track.URI); index >= 0 {
@@ -103,6 +130,6 @@ func (u *upcoming) setQueued(queued []spotify.Track) (changed bool) {
 		uris[i] = track.URI
 	}
 	changed = !slices.Equal(uris, u.queued)
-	u.queued = uris
+	u.queued, u.played = uris, ""
 	return changed
 }
