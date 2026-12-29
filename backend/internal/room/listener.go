@@ -4,15 +4,20 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/ThePeat94/spotify-sync/internal/spotify"
 )
 
+// Spotify allows an app only a limited number of requests per day. One listener
+// needs about 400 per hour with these intervals.
 const (
-	pollInterval   = 10 * time.Second
+	pollInterval   = 20 * time.Second
+	queueInterval  = 20 * time.Second
 	awayInterval   = 15 * time.Second
 	boundaryRetry  = 2 * time.Second
+	deviceRetry    = 10 * time.Second
 	settleTime     = 3 * time.Second // until Spotify reports the effect of a command
 	maxBackoff     = time.Minute
 	giveUpAfter    = 10 * time.Minute
@@ -21,6 +26,7 @@ const (
 	initialLead    = 500 * time.Millisecond
 	maxLead        = 2500 * time.Millisecond
 	almostOver     = 2 * time.Second
+	lastQueueLook  = 8 * time.Second // before the end of a song
 	handoverMargin = 200 * time.Millisecond
 	untilSomething = 24 * time.Hour // only a wake-up ends this wait earlier
 )
@@ -28,6 +34,7 @@ const (
 // Player controls the Spotify app of one person.
 type Player interface {
 	Playback(ctx context.Context) (*spotify.Playback, error)
+	Queue(ctx context.Context) ([]spotify.Track, error)
 	Devices(ctx context.Context) ([]spotify.Device, error)
 	Play(ctx context.Context, uris []string, position time.Duration, deviceID string) error
 	Resume(ctx context.Context) error
@@ -45,6 +52,7 @@ const (
 	resume command = "resume"
 	next   command = "next"
 	seekTo command = "seek"
+	pause  command = "pause"
 	none   command = "none" // the app was right already
 )
 
@@ -87,9 +95,8 @@ type listener struct {
 	request *request
 
 	// Only used by the goroutine of the listener.
-	epoch       int    // the last change of the room that was followed
-	loaded      []Item // the songs that Spotify plays without further commands
-	index       int    // the current one of them
+	epoch       int // the last change of the room that was followed
+	upcoming    upcoming
 	deviceID    string
 	last        command
 	leads       map[command]time.Duration // how much earlier commands have to be sent
@@ -104,6 +111,7 @@ type listener struct {
 	corrections int
 	failures    int
 	nextCheck   time.Time
+	nextLook    time.Time // at the queue of the app
 	retryAt     time.Time
 }
 
@@ -133,14 +141,15 @@ func (l *listener) step(ctx context.Context) time.Duration {
 		l.attempts, l.corrections, l.failures = 0, 0, 0
 		l.lostSince, l.retryAt = time.Time{}, time.Time{}
 		if wish.deviceID != "" {
-			l.deviceID, l.loaded = wish.deviceID, nil
+			l.deviceID = wish.deviceID
+			l.upcoming.forget()
 		}
 	}
 
 	now := time.Now()
 	switch {
 	case !state.Playing:
-		return l.rest(ctx, epoch)
+		return l.rest(ctx)
 	case l.away:
 		return l.watchForReturn(ctx, state)
 	case now.Before(l.retryAt):
@@ -150,32 +159,48 @@ func (l *listener) step(ctx context.Context) time.Duration {
 		return l.follow(ctx, state, epoch)
 	}
 
-	if current := state.Queue[0]; !l.isLoaded(l.index, current) {
-		if !l.isLoaded(l.index+1, current) {
+	if current := state.Queue[0]; !l.upcoming.isCurrent(current) {
+		if !l.upcoming.isNext(current) {
 			return l.start(ctx, state, epoch)
 		}
 		// Spotify has moved on by itself, without a gap.
-		l.index++
+		l.advance(ctx, current)
 		l.attempts = 0
 		l.nextCheck = now.Add(settleTime)
 	}
+
 	handover := l.untilHandover(state, now)
 	switch {
 	case handover <= 0:
 		return l.handOver(ctx, state, epoch)
-	case now.Before(l.nextCheck):
-		return min(handover, l.nextCheck.Sub(now))
+	case !now.Before(l.nextCheck):
+		return min(handover, l.check(ctx, state, epoch), time.Until(l.nextLook))
+	case !now.Before(l.nextLook):
+		l.lookAtQueue(ctx, state)
+		return 0
 	}
-	return min(handover, l.check(ctx, state, epoch))
+	return min(handover, l.nextCheck.Sub(now), l.nextLook.Sub(now))
 }
 
-// untilHandover is the time until the app has to know that another song comes
-// next than the one it has loaded.
+func (l *listener) advance(ctx context.Context, current Item) {
+	if l.upcoming.advance(current) {
+		l.room.saveQueued(ctx, l)
+	}
+}
+
+// untilHandover is the time until the app has to know that something else comes
+// next than it expects.
 func (l *listener) untilHandover(state State, now time.Time) time.Duration {
-	if len(state.Queue) < 2 || l.isLoaded(l.index+1, state.Queue[1]) {
+	left := state.Remaining(now) - l.ahead - handoverMargin
+	switch {
+	case !l.following:
+		return untilSomething
+	case len(state.Queue) == 1:
+		return left // without a pause, the app would start the song again
+	case l.upcoming.isNext(state.Queue[1]):
 		return untilSomething
 	}
-	return state.Remaining(now) - l.ahead - l.leads[play] - handoverMargin
+	return left - l.leads[play]
 }
 
 // handOver sends the next song just before the current one ends. Any later, and
@@ -183,13 +208,20 @@ func (l *listener) untilHandover(state State, now time.Time) time.Duration {
 func (l *listener) handOver(ctx context.Context, state State, epoch int) time.Duration {
 	now := time.Now()
 	end := now.Add(state.Remaining(now))
-	state.Advance(end)
 	l.retryAt = end // the room itself is still in the current song
+	if len(state.Queue) == 1 {
+		if err := l.player.Pause(ctx); err == nil {
+			l.sent(pause, 0)
+			l.following = false
+		}
+		return time.Until(end)
+	}
+	state.Advance(end)
 	return l.start(ctx, state, epoch)
 }
 
 // rest pauses the music that we have started.
-func (l *listener) rest(ctx context.Context, epoch int) time.Duration {
+func (l *listener) rest(ctx context.Context) time.Duration {
 	if l.following {
 		if err := l.player.Pause(ctx); err != nil && !errors.Is(err, spotify.ErrNoDevice) {
 			return l.fail(err)
@@ -216,11 +248,11 @@ func (l *listener) follow(ctx context.Context, state State, epoch int) time.Dura
 
 	var err error
 	switch {
-	case l.isLoaded(l.index, current):
+	case l.upcoming.isCurrent(current):
 		err = l.seek(ctx, state)
-	case l.isLoaded(l.index+1, current) && state.clock(now) < startTolerance:
+	case l.upcoming.isNext(current) && state.clock(now) < startTolerance:
 		if err = l.player.Next(ctx); err == nil {
-			l.index++
+			l.advance(ctx, current)
 			l.sent(next, 0)
 		}
 	default:
@@ -239,7 +271,7 @@ func (l *listener) takeOver(ctx context.Context, state State, epoch int) time.Du
 		// Pressing play must not replace what someone else is listening to.
 		return l.stepAway(StatusElsewhere)
 	}
-	if seen == nil || !l.isLoaded(l.index, state.Queue[0]) || !plays(seen, state.Queue[0]) {
+	if seen == nil || !l.upcoming.isCurrent(state.Queue[0]) || !plays(seen, state.Queue[0]) {
 		return l.start(ctx, state, epoch)
 	}
 
@@ -269,6 +301,7 @@ func (l *listener) settle(ctx context.Context, state State, epoch int, err error
 	l.following, l.confirmed, l.eager = true, false, false
 	l.corrections, l.failures, l.lostSince = 0, 0, time.Time{}
 	l.nextCheck = time.Now().Add(settleTime)
+	l.nextLook = l.nextCheck
 	l.show(StatusSyncing, 0)
 	return settleTime
 }
@@ -298,22 +331,22 @@ func (l *listener) start(ctx context.Context, state State, epoch int) time.Durat
 		return max(left, 0) + 50*time.Millisecond
 	}
 
-	items := state.Queue[:min(len(state.Queue), maxLoaded)]
-	if err := l.sendPlay(ctx, state, items); err != nil {
+	songs := listFor(state.Queue)
+	if err := l.sendPlay(ctx, state, songs); err != nil {
 		if errors.Is(err, spotify.ErrNoDevice) {
 			return l.lost()
 		}
 		return l.fail(err)
 	}
-	l.loaded, l.index = items, 0
+	l.upcoming.load(songs)
 	return l.settle(ctx, state, epoch, nil)
 }
 
 // sendPlay prefers the device the person has used before. It never picks one
 // of several on its own, because that could be the speaker in another room.
-func (l *listener) sendPlay(ctx context.Context, state State, items []Item) error {
-	uris := make([]string, len(items))
-	for i, item := range items {
+func (l *listener) sendPlay(ctx context.Context, state State, songs []Item) error {
+	uris := make([]string, len(songs))
+	for i, item := range songs {
 		uris[i] = item.Track.URI
 	}
 	send := func(deviceID string) error {
@@ -342,6 +375,46 @@ func (l *listener) sendPlay(ctx context.Context, state State, items []Item) erro
 	return send(devices[0].ID)
 }
 
+// lookAtQueue takes over the songs that the person has queued in their Spotify
+// app. The room plays them when it is their turn.
+func (l *listener) lookAtQueue(ctx context.Context, state State) {
+	now := time.Now()
+	l.nextLook = now.Add(queueInterval)
+	if left := state.Remaining(now) - lastQueueLook; left > settleTime {
+		l.nextLook = now.Add(min(queueInterval, left))
+	}
+	queue, err := l.player.Queue(ctx)
+	if err != nil {
+		if !errors.Is(err, context.Canceled) {
+			l.log.Warn("could not read the queue in Spotify", "error", err)
+			l.nextLook = now.Add(maxBackoff)
+		}
+		return
+	}
+	queued, ok := l.upcoming.queuedIn(queue)
+	if !ok {
+		l.log.Info("the queue in Spotify does not contain the loaded songs", "songs", len(queue))
+		return
+	}
+	added := l.upcoming.newIn(queued)
+	if len(added) > 0 && !l.takeOverSongs(ctx, added) {
+		return // the next look finds them again
+	}
+	if l.upcoming.setQueued(queued) {
+		l.room.saveQueued(ctx, l)
+	}
+}
+
+func (l *listener) takeOverSongs(ctx context.Context, tracks []spotify.Track) bool {
+	added, err := l.room.addFromSpotify(ctx, l.person.ID, tracks)
+	if err != nil && !errors.Is(err, ErrQueueFull) {
+		l.log.Error("could not take over songs from Spotify", "error", err)
+		return false
+	}
+	l.log.Info("took over songs from Spotify", "found", len(tracks), "added", added)
+	return true
+}
+
 // check compares the Spotify app with the room and corrects it if necessary.
 func (l *listener) check(ctx context.Context, state State, epoch int) time.Duration {
 	seen, err := l.player.Playback(ctx)
@@ -351,10 +424,7 @@ func (l *listener) check(ctx context.Context, state State, epoch int) time.Durat
 	l.failures = 0
 	l.nextCheck = time.Now().Add(pollInterval)
 
-	want := expectation{
-		item: state.Queue[0], loaded: l.loaded, index: l.index,
-		confirmed: l.confirmed, tolerance: tolerance,
-	}
+	want := expectation{item: state.Queue[0], known: l.upcoming.knows, confirmed: l.confirmed, tolerance: tolerance}
 	first := !l.confirmed
 	if first && l.corrections == 0 {
 		want.tolerance = startTolerance
@@ -395,7 +465,10 @@ func (l *listener) check(ctx context.Context, state State, epoch int) time.Durat
 		l.show(StatusSyncing, drift)
 	case wait:
 		l.nextCheck = time.Now().Add(boundaryRetry)
-	case restart:
+	case queuedByUser, restart:
+		if result == queuedByUser && seen.Track.ID != "" && l.attempts == 0 {
+			l.takeOverSongs(ctx, []spotify.Track{seen.Track})
+		}
 		if l.attempts++; l.attempts > maxAttempts {
 			return l.stepAway(StatusPaused)
 		}
@@ -414,7 +487,7 @@ func (l *listener) check(ctx context.Context, state State, epoch int) time.Durat
 func (l *listener) stepAway(status Status) time.Duration {
 	l.away, l.awaySince, l.following, l.epoch = true, time.Now(), false, -1
 	if status == StatusElsewhere {
-		l.loaded = nil // replaced by their own music
+		l.upcoming.forget() // replaced by their own music
 	}
 	l.show(status, 0)
 	return awayInterval
@@ -434,7 +507,7 @@ func (l *listener) watchForReturn(ctx context.Context, state State) time.Duratio
 	if err != nil {
 		return l.fail(err)
 	}
-	if seen == nil || !seen.Playing || (!playsAny(seen, state.Queue) && !playsAny(seen, l.loaded)) {
+	if seen == nil || !seen.Playing || (!playsAny(seen, state.Queue) && !playsAny(seen, l.upcoming.loaded)) {
 		return awayInterval
 	}
 	l.away, l.following, l.deviceID = false, true, seen.Device.ID
@@ -447,14 +520,15 @@ func (l *listener) lost() time.Duration {
 	if l.lostSince.IsZero() {
 		l.lostSince = now
 	}
-	l.following, l.epoch, l.loaded = false, -1, nil
+	l.following, l.epoch = false, -1
+	l.upcoming.forget()
 	l.show(StatusNoDevice, 0)
 	if now.Sub(l.lostSince) > giveUpAfter {
 		l.away = true
 		return untilSomething
 	}
-	l.retryAt = now.Add(pollInterval)
-	return pollInterval
+	l.retryAt = now.Add(deviceRetry)
+	return deviceRetry
 }
 
 func (l *listener) fail(err error) time.Duration {
@@ -498,17 +572,8 @@ func (l *listener) poke() {
 	}
 }
 
-func (l *listener) isLoaded(index int, item Item) bool {
-	return index < len(l.loaded) && l.loaded[index].ID == item.ID
-}
-
 func playsAny(seen *spotify.Playback, items []Item) bool {
-	for _, item := range items {
-		if plays(seen, item) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(items, func(item Item) bool { return plays(seen, item) })
 }
 
 func backoff(base time.Duration, step int) time.Duration {

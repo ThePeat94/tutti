@@ -78,6 +78,16 @@ func (s *Store) members(ctx context.Context) (map[string][]room.Person, error) {
 	return members, err
 }
 
+func (s *Store) SaveQueued(ctx context.Context, personID string, uris []string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE users SET spotify_queue = $2 WHERE id = $1`, personID, append([]string{}, uris...))
+	return err
+}
+
+func (s *Store) Queued(ctx context.Context, personID string) (uris []string, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT spotify_queue FROM users WHERE id = $1`, personID).Scan(&uris)
+	return uris, notFound(err)
+}
+
 func (s *Store) DeleteIdleRooms(ctx context.Context, before time.Time) error {
 	_, err := s.pool.Exec(ctx, `DELETE FROM rooms WHERE updated_at < $1`, before)
 	return err

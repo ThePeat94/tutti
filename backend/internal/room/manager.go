@@ -30,6 +30,9 @@ type Store interface {
 	DeleteIdleRooms(ctx context.Context, before time.Time) error
 	SaveMember(ctx context.Context, personID, code string) error
 	DeleteMember(ctx context.Context, personID string) error
+	// SaveQueued remembers the known URIs in the queue of someone's Spotify app.
+	SaveQueued(ctx context.Context, personID string, uris []string) error
+	Queued(ctx context.Context, personID string) ([]string, error)
 }
 
 // Manager knows all rooms and who is in them.
@@ -56,11 +59,15 @@ func Open(ctx context.Context, store Store, players func(personID string) Player
 	}
 	m := &Manager{ctx: ctx, store: store, players: players, log: log, rooms: map[string]*Room{}, roomOf: map[string]*Room{}}
 	for _, entry := range stored {
-		r := newRoom(entry.Code, entry.State, store.SaveRoom, log)
+		r := newRoom(entry.Code, entry.State, store, log)
 		m.rooms[entry.Code] = r
 		for _, person := range entry.Members {
+			queued, err := store.Queued(ctx, person.ID)
+			if err != nil {
+				return nil, err
+			}
 			m.roomOf[person.ID] = r
-			r.add(ctx, person, players(person.ID), nil)
+			r.join(ctx, person, players(person.ID), queued, nil)
 		}
 	}
 	return m, nil
@@ -79,7 +86,7 @@ func (m *Manager) Create(ctx context.Context, person Person) (*Room, error) {
 		return nil, err
 	}
 	m.mu.Lock()
-	m.rooms[code] = newRoom(code, State{}, m.store.SaveRoom, m.log)
+	m.rooms[code] = newRoom(code, State{}, m.store, m.log)
 	m.mu.Unlock()
 	return m.Join(ctx, person, code)
 }
@@ -100,6 +107,10 @@ func (m *Manager) Join(ctx context.Context, person Person, code string) (*Room, 
 		}
 	}
 
+	queued, err := m.store.Queued(ctx, person.ID)
+	if err != nil {
+		return nil, err
+	}
 	if err := m.store.SaveMember(ctx, person.ID, code); err != nil {
 		return nil, err
 	}
@@ -107,7 +118,7 @@ func (m *Manager) Join(ctx context.Context, person Person, code string) (*Room, 
 	defer m.mu.Unlock()
 	if m.roomOf[person.ID] == nil {
 		m.roomOf[person.ID] = r
-		r.add(m.ctx, person, m.players(person.ID), &request{})
+		r.join(m.ctx, person, m.players(person.ID), queued, &request{})
 	}
 	return r, nil
 }

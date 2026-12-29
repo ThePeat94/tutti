@@ -21,6 +21,8 @@ type Item struct {
 	ID      string        `json:"id"`
 	Track   spotify.Track `json:"track"`
 	AddedBy string        `json:"addedBy"`
+	// FromSpotify is set for songs that the person has queued in their Spotify app.
+	FromSpotify bool `json:"fromSpotify,omitempty"`
 }
 
 // State is the queue and the clock of a room. The first item is the current

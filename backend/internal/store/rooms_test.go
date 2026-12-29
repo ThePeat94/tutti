@@ -1,6 +1,7 @@
 package store
 
 import (
+	"slices"
 	"reflect"
 	"testing"
 	"time"
@@ -62,5 +63,21 @@ func TestIdleRoomsAreDeleted(t *testing.T) {
 	}
 	if rooms, _ := s.Rooms(ctx); len(rooms) != 0 {
 		t.Error("an idle room is still there")
+	}
+}
+
+func TestQueuedSongsAreRemembered(t *testing.T) {
+	db := OpenTest(t)
+	user, err := db.SaveLogin(t.Context(), User{SpotifyID: "ada", Name: "Ada"}, "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range [][]string{nil, {"spotify:track:1", "spotify:track:2"}, nil} {
+		if err := db.SaveQueued(t.Context(), user.ID, want); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := db.Queued(t.Context(), user.ID); err != nil || !slices.Equal(got, want) {
+			t.Errorf("queued = %v, %v, want %v", got, err, want)
+		}
 	}
 }

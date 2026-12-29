@@ -23,8 +23,8 @@ var (
 type Room struct {
 	Code string
 
-	save func(ctx context.Context, code string, state State) error
-	log  *slog.Logger
+	store Store
+	log   *slog.Logger
 
 	mu        sync.Mutex
 	state     State
@@ -34,8 +34,8 @@ type Room struct {
 	songEnd   *time.Timer
 }
 
-func newRoom(code string, state State, save func(context.Context, string, State) error, log *slog.Logger) *Room {
-	r := &Room{Code: code, state: state, save: save, log: log.With("room", code), watchers: map[chan struct{}]struct{}{}}
+func newRoom(code string, state State, store Store, log *slog.Logger) *Room {
+	r := &Room{Code: code, state: state, store: store, log: log.With("room", code), watchers: map[chan struct{}]struct{}{}}
 	r.songEnd = time.AfterFunc(untilSomething, r.songEnded)
 	r.schedule()
 	return r
@@ -125,9 +125,18 @@ func (r *Room) Seek(ctx context.Context, itemID string, position time.Duration) 
 
 // Add returns how many of the songs still fit into the queue of the person.
 func (r *Room) Add(ctx context.Context, personID string, tracks []spotify.Track) (added int, err error) {
+	return r.add(ctx, personID, tracks, false)
+}
+
+// addFromSpotify adds songs that a person has queued in their Spotify app.
+func (r *Room) addFromSpotify(ctx context.Context, personID string, tracks []spotify.Track) (added int, err error) {
+	return r.add(ctx, personID, tracks, true)
+}
+
+func (r *Room) add(ctx context.Context, personID string, tracks []spotify.Track, fromSpotify bool) (added int, err error) {
 	items := make([]Item, len(tracks))
 	for i, track := range tracks {
-		items[i] = Item{ID: rand.Text(), Track: track, AddedBy: personID}
+		items[i] = Item{ID: rand.Text(), Track: track, AddedBy: personID, FromSpotify: fromSpotify}
 	}
 	err = r.change(ctx, func(s *State, _ time.Time) error {
 		if added = s.Add(personID, items); added == 0 && len(items) > 0 {
@@ -191,7 +200,7 @@ func (r *Room) change(ctx context.Context, apply func(*State, time.Time) error) 
 	}
 	ctx, cancel := context.WithTimeout(ctx, saveTimeout)
 	defer cancel()
-	if err := r.save(ctx, r.Code, next); err != nil {
+	if err := r.store.SaveRoom(ctx, r.Code, next); err != nil {
 		return err
 	}
 	if !next.continues(before) {
@@ -211,7 +220,7 @@ func (r *Room) songEnded() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), saveTimeout)
 	defer cancel()
-	if err := r.save(ctx, r.Code, next); err != nil {
+	if err := r.store.SaveRoom(ctx, r.Code, next); err != nil {
 		// The music goes on. The position follows from the clock anyway.
 		r.log.Error("could not save the next song", "error", err)
 	}
@@ -276,7 +285,17 @@ func (r *Room) setDevice(l *listener, name string) {
 	}
 }
 
-func (r *Room) add(ctx context.Context, person Person, player Player, wish *request) {
+// saveQueued remembers which songs in the queue of a Spotify app are known, so
+// that a restart does not add them again.
+func (r *Room) saveQueued(ctx context.Context, l *listener) {
+	ctx, cancel := context.WithTimeout(ctx, saveTimeout)
+	defer cancel()
+	if err := r.store.SaveQueued(ctx, l.person.ID, l.upcoming.queued); err != nil {
+		l.log.Error("could not save the queue of the Spotify app", "error", err)
+	}
+}
+
+func (r *Room) join(ctx context.Context, person Person, player Player, queued []string, wish *request) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	ctx, stop := context.WithCancel(ctx)
@@ -284,7 +303,8 @@ func (r *Room) add(ctx context.Context, person Person, player Player, wish *requ
 		person: person, room: r, player: player, log: r.log.With("listener", person.ID),
 		stop: stop, done: make(chan struct{}), wake: make(chan struct{}, 1),
 		status: StatusReady, request: wish, epoch: -1,
-		leads: map[command]time.Duration{play: initialLead, seekTo: initialLead},
+		upcoming: upcoming{queued: queued},
+		leads:    map[command]time.Duration{play: initialLead, seekTo: initialLead},
 	}
 	r.listeners = append(r.listeners, l)
 	r.notify()

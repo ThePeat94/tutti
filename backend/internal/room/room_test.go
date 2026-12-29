@@ -16,9 +16,10 @@ import (
 )
 
 type memoryStore struct {
-	mu    sync.Mutex
-	rooms map[string]Stored
-	fail  error
+	mu     sync.Mutex
+	rooms  map[string]Stored
+	queued map[string][]string
+	fail   error
 }
 
 func (m *memoryStore) CreateRoom(_ context.Context, code string) error {
@@ -50,6 +51,19 @@ func (m *memoryStore) SaveMember(_ context.Context, id, code string) error {
 	return nil
 }
 
+func (m *memoryStore) SaveQueued(_ context.Context, id string, uris []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.queued[id] = slices.Clone(uris)
+	return nil
+}
+
+func (m *memoryStore) Queued(_ context.Context, id string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.queued[id]), nil
+}
+
 func (m *memoryStore) DeleteIdleRooms(context.Context, time.Time) error { return nil }
 func (m *memoryStore) DeleteMember(context.Context, string) error       { return nil }
 
@@ -69,7 +83,7 @@ var phone = spotify.Device{ID: "phone", Name: "Phone", Type: "Smartphone"}
 func startParty(t *testing.T, names ...string) *party {
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
-	p := &party{T: t, ctx: ctx, store: &memoryStore{rooms: map[string]Stored{}}, players: map[string]*fakespotify.Player{}}
+	p := &party{T: t, ctx: ctx, store: &memoryStore{rooms: map[string]Stored{}, queued: map[string][]string{}}, players: map[string]*fakespotify.Player{}}
 	for i, name := range names {
 		p.players[name] = &fakespotify.Player{Latency: time.Duration(200+500*i) * time.Millisecond, Lookup: lookup}
 		p.players[name].Open(phone, true)
@@ -317,6 +331,129 @@ func TestARemovedSongIsNeverHeard(t *testing.T) {
 			}
 		}
 		p.wantTogether("c", time.Second, "ada", "ben")
+	})
+}
+
+// order lists the upcoming songs of the room.
+func (p *party) order() string {
+	var ids []string
+	for _, item := range p.room.Snapshot().Queue {
+		ids = append(ids, item.Track.ID)
+	}
+	return strings.Join(ids, " ")
+}
+
+// wantHeard checks every second which songs really come out of the apps.
+func (p *party) wantHeard(songs string, d time.Duration, names ...string) {
+	p.Helper()
+	heard := map[string][]string{}
+	for range int(d / time.Second) {
+		p.after(time.Second)
+		for _, name := range names {
+			seen, _ := p.players[name].Playback(p.ctx)
+			if songs := heard[name]; seen != nil && seen.Playing && (len(songs) == 0 || songs[len(songs)-1] != seen.Track.ID) {
+				heard[name] = append(songs, seen.Track.ID)
+			}
+		}
+	}
+	for _, name := range names {
+		if got := strings.Join(heard[name], " "); got != songs {
+			p.Errorf("%s hears %s, want %s", name, got, songs)
+		}
+	}
+}
+
+func TestSongsQueuedInSpotifyJoinTheRoom(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a", "b", "c")
+		p.play()
+		p.after(30 * time.Second)
+		p.players["ben"].AddToQueue(lookup("x"))
+		p.players["ben"].AddToQueue(lookup("y"))
+		p.after(30 * time.Second)
+		if got := p.order(); got != "a x b y c" {
+			t.Errorf("queue = %s", got)
+		}
+
+		p.wantHeard("a x b y c", 14*time.Minute+30*time.Second, "ada", "ben")
+		p.wantPaused("ada")
+		p.wantPaused("ben")
+	})
+}
+
+func TestASongQueuedAtTheLastMomentIsNotLost(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a", "b", "c")
+		p.play()
+		p.after(2*time.Minute + 57*time.Second)
+		p.players["ben"].AddToQueue(lookup("x"))
+		p.after(20 * time.Second)
+		p.wantTogether("b", time.Second, "ada", "ben")
+		if got := p.order(); got != "b x c" {
+			t.Errorf("queue = %s", got)
+		}
+		p.after(3 * time.Minute)
+		p.wantTogether("x", time.Second, "ada", "ben")
+	})
+}
+
+func TestTheQueueInSpotifyDoesNotDisturbTheRoom(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a", "b", "c", "d")
+		p.play()
+		p.after(30 * time.Second)
+		p.players["ben"].AddToQueue(lookup("x"))
+		p.after(30 * time.Second)
+
+		// Skipping in Spotify brings the song early, but only until the next look.
+		p.players["ben"].PressNext()
+		p.after(30 * time.Second)
+		p.wantTogether("a", time.Second, "ada", "ben")
+
+		// A song that is removed in Tutti stays in Spotify, where nobody can remove it.
+		p.players["ben"].AddToQueue(lookup("y"))
+		p.after(30 * time.Second)
+		p.must(p.room.Remove(p.ctx, p.itemID("y")))
+		if got := p.order(); got != "a x b c d" {
+			t.Errorf("queue = %s", got)
+		}
+		p.wantHeard("a x b c d", 13*time.Minute, "ada", "ben")
+	})
+}
+
+func TestARestartDoesNotAddTheSameSongsAgain(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a", "b", "c")
+		p.play()
+		p.after(30 * time.Second)
+		p.players["ben"].AddToQueue(lookup("x"))
+		p.after(30 * time.Second)
+		code := p.room.Code
+		for _, name := range []string{"ada", "ben"} {
+			p.room.remove(name)
+		}
+		p.room.songEnd.Stop()
+		p.open()
+		p.room = p.manager.rooms[code]
+		p.after(30 * time.Second)
+		if got := p.order(); got != "a x b c" {
+			t.Errorf("queue = %s", got)
+		}
+	})
+}
+
+func TestTheLastSongDoesNotStartOver(t *testing.T) {
+	inBubble(t, []string{"ada"}, func(p *party) {
+		p.add("a")
+		p.play()
+		p.after(170 * time.Second)
+		for range 200 {
+			p.after(100 * time.Millisecond)
+			if seen, _ := p.players["ada"].Playback(p.ctx); seen.Playing && seen.Position < time.Minute {
+				t.Fatalf("%s starts at the end", seen.Track.Title)
+			}
+		}
+		p.wantStatus("ada", StatusReady)
 	})
 }
 
