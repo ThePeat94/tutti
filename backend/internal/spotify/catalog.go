@@ -15,12 +15,12 @@ const (
 )
 
 type Track struct {
-	ID       string
-	URI      string
-	Title    string
-	Artists  string
-	ImageURL string
-	Duration time.Duration
+	ID       string        `json:"id"`
+	URI      string        `json:"uri"`
+	Title    string        `json:"title"`
+	Artists  string        `json:"artists"`
+	ImageURL string        `json:"imageUrl"`
+	Duration time.Duration `json:"duration"`
 }
 
 type Profile struct {
