@@ -46,6 +46,19 @@ func NewHandler(deps Dependencies) http.Handler {
 	mux.HandleFunc("GET /api/playlists", s.signedIn(s.playlists))
 	mux.HandleFunc("GET /api/devices", s.signedIn(s.devices))
 
+	mux.HandleFunc("POST /api/rooms", s.signedIn(s.createRoom))
+	mux.HandleFunc("POST /api/rooms/{code}/join", s.signedIn(s.joinRoom))
+	mux.HandleFunc("POST /api/rooms/{code}/leave", s.inRoom(s.leaveRoom))
+	mux.HandleFunc("GET /api/rooms/{code}/events", s.inRoom(s.roomEvents))
+	mux.HandleFunc("POST /api/rooms/{code}/play", s.inRoom(s.play))
+	mux.HandleFunc("POST /api/rooms/{code}/pause", s.inRoom(s.pause))
+	mux.HandleFunc("POST /api/rooms/{code}/skip", s.inRoom(s.skip))
+	mux.HandleFunc("POST /api/rooms/{code}/seek", s.inRoom(s.seek))
+	mux.HandleFunc("POST /api/rooms/{code}/rejoin", s.inRoom(s.rejoin))
+	mux.HandleFunc("POST /api/rooms/{code}/queue", s.inRoom(s.addToQueue))
+	mux.HandleFunc("DELETE /api/rooms/{code}/queue/{item}", s.inRoom(s.removeFromQueue))
+	mux.HandleFunc("POST /api/rooms/{code}/queue/{item}/next", s.inRoom(s.playNext))
+
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "This address does not exist.")
 	})

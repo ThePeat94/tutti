@@ -1,0 +1,94 @@
+package httpapi
+
+import (
+	"bufio"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+// waitFor reads live updates until one of them matches.
+func (v *visitor) waitFor(code string, matches func(roomBody) bool) roomBody {
+	v.Helper()
+	response, err := v.client.Get(v.url + "/api/rooms/" + code + "/events")
+	if err != nil {
+		v.Fatal(err)
+	}
+	defer response.Body.Close()
+	lines := bufio.NewScanner(response.Body)
+	lines.Buffer(nil, 1<<20)
+	for lines.Scan() {
+		if data, ok := strings.CutPrefix(lines.Text(), "data: "); ok {
+			var body roomBody
+			if err := json.Unmarshal([]byte(data), &body); err != nil {
+				v.Fatal(err)
+			}
+			if matches(body) {
+				return body
+			}
+		}
+	}
+	v.Fatalf("no matching update: %v", lines.Err())
+	return roomBody{}
+}
+
+func TestTwoPeopleListenTogether(t *testing.T) {
+	a := startApp(t)
+	ada, ben := a.login("ada"), a.login("ben")
+	code := ada.send("POST", "/api/rooms", nil, http.StatusCreated)["code"].(string)
+	room := "/api/rooms/" + code
+
+	ben.send("POST", room+"/play", nil, http.StatusForbidden)
+	ben.send("POST", room+"/join", nil, http.StatusNoContent)
+	if added := ben.send("POST", room+"/queue", map[string]any{"playlistId": "friday"}, http.StatusOK)["added"]; added != 8.0 {
+		t.Errorf("added %v songs", added)
+	}
+	ada.send("POST", room+"/play", nil, http.StatusNoContent)
+
+	body := ada.waitFor(code, func(body roomBody) bool {
+		for _, listener := range body.Listeners {
+			if listener.Status != "in_sync" {
+				return false
+			}
+		}
+		return len(body.Listeners) == 2
+	})
+	if !body.Playing || body.Queue[0].Title != "Night Bus Home" {
+		t.Errorf("room = %+v", body)
+	}
+
+	ben.send("POST", room+"/leave", nil, http.StatusNoContent)
+	if me := ben.send("GET", "/api/me", nil, http.StatusOK); me["name"] != "Ben" || me["room"] != "" {
+		t.Errorf("me = %v", me)
+	}
+}
+
+func TestQueueCanBeChanged(t *testing.T) {
+	a := startApp(t)
+	ada := a.login("ada")
+	code := ada.send("POST", "/api/rooms", nil, http.StatusCreated)["code"].(string)
+	room := "/api/rooms/" + code
+	ada.send("POST", room+"/queue", map[string]any{"trackIds": []string{"demo1", "demo2", "demo3"}}, http.StatusOK)
+	ada.send("POST", room+"/queue", map[string]any{}, http.StatusBadRequest)
+
+	titles := func() string {
+		body := ada.waitFor(code, func(roomBody) bool { return true })
+		var ids []string
+		for _, item := range body.Queue {
+			ids = append(ids, item.ID)
+		}
+		return strings.Join(ids, " ")
+	}
+	queue := ada.waitFor(code, func(roomBody) bool { return true }).Queue
+	ada.send("POST", room+"/queue/"+queue[2].ItemID+"/next", nil, http.StatusNoContent)
+	if got := titles(); got != "demo1 demo3 demo2" {
+		t.Errorf("queue = %s", got)
+	}
+	ada.send("DELETE", room+"/queue/"+queue[1].ItemID, nil, http.StatusNoContent)
+	ada.send("DELETE", room+"/queue/"+queue[1].ItemID, nil, http.StatusConflict)
+	ada.send("POST", room+"/skip", map[string]string{"itemId": queue[0].ItemID}, http.StatusNoContent)
+	if got := titles(); got != "demo3" {
+		t.Errorf("queue = %s", got)
+	}
+}
