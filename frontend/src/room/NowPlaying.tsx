@@ -105,6 +105,7 @@ function Progress() {
         style={{ '--played': `${(position / song.durationMs) * 100}%` } as React.CSSProperties}
         onChange={(event) => setTarget(event.target.valueAsNumber)}
         onPointerUp={commit}
+        onPointerCancel={() => setTarget(null)}
         onKeyUp={commit}
         onBlur={commit}
       />
