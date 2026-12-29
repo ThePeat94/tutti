@@ -33,7 +33,7 @@ flowchart LR
 follows from that, so songs change on schedule even if nobody is connected.
 
 **Spotify gets a list of songs, not one at a time.** Each app plays from one song to the next by itself, without a gap
-and without a request. If the queue changes, Tutti waits for the end of the current song before it sends a new list.
+and without a request. If the queue changes, Tutti sends the new list just before the current song ends.
 
 **One worker per listener.** It compares what Spotify reports with the clock of the room and decides:
 

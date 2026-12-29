@@ -302,6 +302,24 @@ func TestQueueChangesDoNotInterruptTheSong(t *testing.T) {
 	})
 }
 
+func TestARemovedSongIsNeverHeard(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a", "b", "c")
+		p.play()
+		p.after(30 * time.Second)
+		p.must(p.room.Remove(p.ctx, p.itemID("b")))
+		for range 1700 {
+			p.after(100 * time.Millisecond)
+			for name, player := range p.players {
+				if seen, _ := player.Playback(p.ctx); seen.Track.ID == "b" {
+					t.Fatalf("%s hears the removed song", name)
+				}
+			}
+		}
+		p.wantTogether("c", time.Second, "ada", "ben")
+	})
+}
+
 func TestPlayWhilePlayingDoesNotInterruptTheOthers(t *testing.T) {
 	inBubble(t, []string{"ada", "ben"}, func(p *party) {
 		p.add("a", "b")

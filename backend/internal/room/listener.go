@@ -21,6 +21,7 @@ const (
 	initialLead    = 500 * time.Millisecond
 	maxLead        = 2500 * time.Millisecond
 	almostOver     = 2 * time.Second
+	handoverMargin = 200 * time.Millisecond
 	untilSomething = 24 * time.Hour // only a wake-up ends this wait earlier
 )
 
@@ -92,6 +93,7 @@ type listener struct {
 	deviceID    string
 	last        command
 	leads       map[command]time.Duration // how much earlier commands have to be sent
+	ahead       time.Duration             // how far the app was ahead of the room when last seen
 	following   bool                      // Spotify plays because of us
 	confirmed   bool
 	eager       bool // the person asked for music, so it may replace their own
@@ -157,10 +159,33 @@ func (l *listener) step(ctx context.Context) time.Duration {
 		l.attempts = 0
 		l.nextCheck = now.Add(settleTime)
 	}
-	if now.Before(l.nextCheck) {
-		return l.nextCheck.Sub(now)
+	handover := l.untilHandover(state, now)
+	switch {
+	case handover <= 0:
+		return l.handOver(ctx, state, epoch)
+	case now.Before(l.nextCheck):
+		return min(handover, l.nextCheck.Sub(now))
 	}
-	return l.check(ctx, state, epoch)
+	return min(handover, l.check(ctx, state, epoch))
+}
+
+// untilHandover is the time until the app has to know that another song comes
+// next than the one it has loaded.
+func (l *listener) untilHandover(state State, now time.Time) time.Duration {
+	if len(state.Queue) < 2 || l.isLoaded(l.index+1, state.Queue[1]) {
+		return untilSomething
+	}
+	return state.Remaining(now) - l.ahead - l.leads[play] - handoverMargin
+}
+
+// handOver sends the next song just before the current one ends. Any later, and
+// the app would begin the wrong one.
+func (l *listener) handOver(ctx context.Context, state State, epoch int) time.Duration {
+	now := time.Now()
+	end := now.Add(state.Remaining(now))
+	state.Advance(end)
+	l.retryAt = end // the room itself is still in the current song
+	return l.start(ctx, state, epoch)
 }
 
 // rest pauses the music that we have started.
@@ -354,7 +379,7 @@ func (l *listener) check(ctx context.Context, state State, epoch int) time.Durat
 				l.leads[l.last] = min(max(0, lead-drift/2), maxLead)
 			}
 		}
-		l.confirmed, l.attempts = true, 0
+		l.confirmed, l.attempts, l.ahead = true, 0, drift
 		if result == inSync {
 			l.corrections = 0
 			l.show(StatusInSync, drift)
