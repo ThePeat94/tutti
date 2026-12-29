@@ -126,6 +126,8 @@ func (s *server) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusServiceUnavailable, "quota_exceeded", "Spotify allows this server no more requests for now. The music goes on, but searching has to wait.")
 	case errors.As(err, &limit):
 		writeError(w, http.StatusServiceUnavailable, "rate_limited", "Spotify gets too many requests right now. Try again in a minute.")
+	case errors.Is(err, context.Canceled): // someone has changed their mind, and nobody reads the answer
+		writeError(w, http.StatusServiceUnavailable, "canceled", "This request was canceled.")
 	default:
 		s.Log.Error("request failed", "error", err)
 		writeError(w, http.StatusBadGateway, "failed", "That did not work. Try again.")
