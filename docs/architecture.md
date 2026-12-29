@@ -33,9 +33,9 @@ flowchart LR
 follows from that, so songs change on schedule even if nobody is connected.
 
 **Spotify gets a list of songs, not one at a time.** Each app plays from one song to the next by itself, without a gap
-and without a request. If the queue changes, Tutti sends the new list just before the current song ends. The last song is
-repeated at the end of the list as a marker and paused before it starts over, because Spotify would go on with music of
-its own.
+and without a request. If the queue changes, Tutti sends the new list just before the current song ends. The last song
+is repeated at the end of the list as a marker and paused before it starts over, because Spotify would go on with music
+of its own.
 
 **One worker per listener.** It compares what Spotify reports with the clock of the room and decides:
 
@@ -45,11 +45,12 @@ its own.
 | Right song, more than that               | Seeks once, then waits longer after each further attempt                     |
 | Paused, or other music                   | Leaves this person alone until they rejoin or press play in Spotify          |
 | No open app                              | Tries again every 10 seconds, for 10 minutes                                 |
-| Another song from the list               | Sends the current song again                                                 |
+| Another song from the list               | Sends the current song again, three times at most                            |
+| Still another song                       | Waits for the next one, because some songs are missing in some countries     |
 
 **The list is only sent if there is no other way.** An app that loads a song starts it over before it jumps to the
-position. So a jump becomes a seek, a skip becomes "next song", and after a pause the app just resumes. If an app refuses
-one of these, it gets the list.
+position. So a jump becomes a seek, a skip becomes "next song", and after a pause the app just resumes. If an app
+refuses one of these, it gets the list.
 
 **Commands are sent early.** Every app reacts at its own speed. After a start or a seek, the worker measures the
 difference and sends the next one that much earlier. The log shows every command and the difference that followed.
@@ -60,19 +61,21 @@ milliseconds.
 
 ## Songs that people queue in Spotify
 
-Nobody has to leave their Spotify app to take part. Every 20 seconds, and shortly before a song ends, the worker reads the
-queue of the app. Spotify plays songs that a person has queued before the rest of the list, so everything in front of the
-known list is new and moves to that person's queue in the room.
+Nobody has to leave their Spotify app to take part. Every 20 seconds, and shortly before a song ends, the worker reads
+the queue of the app. Spotify plays songs that a person has queued before the rest of the list, so everything in front
+of the known list is new and moves to that person's queue in the room.
 
-Spotify offers no way to remove a song from its queue, so it stays there and wants to be played next. Tutti prevents that
-by sending the list again just before the current song ends. If the queued song is the next one in the room anyway, the
-app may simply go on. Tutti remembers in the database which songs it has already taken over, so nobody's song appears
-twice. If it cannot find its own list in the queue, for example behind 30 other songs, it takes over nothing and sends the
-list again before every change.
+Spotify offers no way to remove a song from its queue, so it stays there and wants to be played next. Tutti prevents
+that by sending the list again just before the current song ends. If the queued song is the next one in the room anyway,
+the app may simply go on. Tutti remembers in the database which songs it has already taken over, so nobody's song
+appears twice. If someone's queue in the room is full, the song waits in Spotify until there is space. If Tutti cannot
+find its own list in the queue, for example behind 30 other songs, it takes over nothing and sends the list again before
+every change.
 
-Spotify does not document how its queue behaves. The simulation contains our assumptions: queued songs survive a new list
-and play before it. A [test with random evenings](../backend/internal/room/evening_test.go) lets five people pause, skip,
-queue and close their apps in every order. Checks with real apps are still open.
+Spotify does not document how its queue behaves. The simulation contains our assumptions: queued songs survive a new
+list and play before it. A [test with random evenings](../backend/internal/room/evening_test.go) lets five people pause,
+skip, queue and close their apps in every order, while the server restarts and one of them lives where some songs are
+missing. Checks with real apps are still open.
 
 ## Limits
 
@@ -93,8 +96,8 @@ Browsers reconnect on their own, and the first message contains the whole room, 
 that, the queue only follows when it has changed, because it is by far the largest part and phones pay for it.
 
 **One process.** Rooms live in memory and are saved with every change. A restart takes seconds and does not stop the
-music. Several instances would need to agree on who controls which listener. With five people per Spotify app, that is
-not worth it.
+music. Afterwards, the worker first looks at each app, so whoever has paused stays paused. Several instances would need
+to agree on who controls which listener. With five people per Spotify app, that is not worth it.
 
 **Everyone's songs take turns.** The room keeps one list, because that is what Spotify needs. The songs of one person in
 it are their own queue: adding, removing and moving only change what they play when it is their turn.
