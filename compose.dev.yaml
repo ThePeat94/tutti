@@ -1,0 +1,21 @@
+# The database for development and tests.
+name: tutti-dev
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: tutti
+      POSTGRES_PASSWORD: tutti
+    ports:
+      - "127.0.0.1:5439:5432"
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tutti -d tutti"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  db:
