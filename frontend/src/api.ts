@@ -31,6 +31,7 @@ export type Status =
   | 'paused'
   | 'elsewhere'
   | 'unreachable'
+  | 'unplayable'
   | 'login_expired'
   | 'not_allowed'
   | 'no_premium';

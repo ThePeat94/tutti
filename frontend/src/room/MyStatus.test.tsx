@@ -22,6 +22,18 @@ test('brings me back after a pause', async () => {
   expect(actions.rejoin).toHaveBeenCalledWith();
 });
 
+test('explains why I hear another song than the others', () => {
+  show({ status: 'unplayable' });
+  expect(screen.getByRole('heading').textContent).toBe('Spotify does not play this song for you');
+  expect(screen.queryByRole('button')).toBeNull();
+});
+
+test('lets me try again when Spotify does not answer', async () => {
+  const actions = show({ status: 'unreachable' });
+  await userEvent.click(screen.getByRole('button', { name: 'Rejoin' }));
+  expect(actions.rejoin).toHaveBeenCalledOnce();
+});
+
 test('lets me choose between my devices', async () => {
   vi.spyOn(api, 'devices').mockResolvedValue([
     { id: '1', name: 'Phone', type: 'Smartphone' },

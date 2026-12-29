@@ -30,6 +30,12 @@ export function MyStatus() {
           Rejoin to hear what the room is playing.
         </Hint>
       );
+    case 'unplayable':
+      return (
+        <Hint title={title}>
+          It may be missing in your country. You are back with the others when the next one begins.
+        </Hint>
+      );
     case 'login_expired':
       return (
         <Hint title={title} action={<ButtonLink href={loginUrl(`/r/${room.code}`)}>Log in again</ButtonLink>}>
@@ -49,7 +55,11 @@ export function MyStatus() {
         </Hint>
       );
     case 'unreachable':
-      return <Hint title={title}>Your music goes on. Tutti tries again in a moment.</Hint>;
+      return (
+        <Hint title={title} action={rejoin}>
+          Your music goes on, and Tutti keeps trying to reach it.
+        </Hint>
+      );
     default:
       return null;
   }
