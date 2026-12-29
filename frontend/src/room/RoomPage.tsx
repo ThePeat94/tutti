@@ -8,6 +8,7 @@ import { useAttempt, useNotice } from '../ui/notice.tsx';
 import { meKey } from '../useMe.ts';
 import { Listeners } from './Listeners.tsx';
 import { NowPlaying } from './NowPlaying.tsx';
+import { Queue } from './Queue.tsx';
 import styles from './RoomPage.module.css';
 import { useRoom } from './useRoom.ts';
 
@@ -69,6 +70,7 @@ export function RoomPage({ me, code }: { me: Me; code: string }) {
         </div>
         <div className={styles.side}>
           <Listeners listeners={room.listeners} myId={me.id} />
+          <Queue upcoming={room.queue.slice(1)} listeners={room.listeners} actions={actions} />
         </div>
       </main>
     </div>

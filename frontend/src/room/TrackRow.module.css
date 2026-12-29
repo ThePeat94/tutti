@@ -1,0 +1,35 @@
+.row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.375rem 0;
+  contain-intrinsic-height: 60px;
+  content-visibility: auto;
+}
+
+.row img {
+  flex: none;
+  border-radius: 0.125rem;
+  object-fit: cover;
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+}
+
+.title,
+.artists {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title {
+  font-weight: 600;
+}
+
+.artists {
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
