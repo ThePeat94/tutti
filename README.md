@@ -1,29 +1,32 @@
 # Tutti
 
 Listen to the same song at the same second, everyone in their own Spotify app. A self-hosted alternative to Spotify Jam
-for a handful of friends, on iOS, Android and desktop.
-
-![A room with three people. Their discs overlap, because they are in sync.](docs/images/room.webp)
+for up to five friends, on iOS, Android and desktop.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/room-phone.webp" alt="The room on a phone in dark mode"></td>
-    <td width="50%"><img src="docs/images/paused-phone.webp" alt="One person has paused and can rejoin with one tap"></td>
+    <td width="33%"><img src="docs/images/room-phone.webp" alt="The room: cover, controls and five people"></td>
+    <td width="33%"><img src="docs/images/swipe-phone.webp" alt="A song is swiped to the right to add it"></td>
+    <td width="33%"><img src="docs/images/queue-phone.webp" alt="The queue shows whose song comes when"></td>
   </tr>
 </table>
 
-Every person is a disc of colored ink. Whoever is ahead or behind moves to the side, and people in sync print on top of
-each other. Songs, artists and covers in the pictures are made up.
+![On a computer, the room stays next to the queue, the search and the library.](docs/images/room.webp)
+
+The room takes the color of the cover. Every person is a light behind the play button: whoever is behind sticks out on
+the left, and people in sync add up to white. Songs, artists and covers in the pictures are made up.
 
 ## What it does
 
-- **Take turns.** Everyone has their own queue: search for songs, paste a link or add a playlist. Tutti plays one song
-  of each person in turn, so a long playlist does not push out the others. Shuffle only mixes your own songs.
-- **Control it together.** Everyone in the room can play, pause and skip.
-- **Stay together.** Tutti measures how fast each app reacts and sends commands earlier to slow ones.
-- **Leave people alone.** Whoever pauses or plays something else drops out without disturbing the others, and rejoins
-  with one tap.
-- **Close the tab.** The server controls the music. The page is only a remote control.
+- **Take turns.** Everyone has their own queue, and Tutti plays one song of each person in turn. So a long playlist does
+  not push out the others. "Up next" shows whose song comes when. Only you can move, shuffle or remove your songs.
+- **Swipe to add.** Search, open your playlists and liked songs, and swipe what you want to hear to the right.
+- **Keep using Spotify.** Songs that you add to the queue in your Spotify app move to your queue in Tutti. Whoever pauses
+  or plays something else drops out without disturbing the others, and rejoins with one tap.
+- **Stay together.** Tutti measures how fast each app reacts and sends commands earlier to slow ones. Everyone in the
+  room can play, pause and skip.
+- **Close the page.** The server controls the music. The page is only a remote control, and phones can add it to the home
+  screen.
 - **Survive trouble.** Spotify gets the next songs in advance, so the music goes on during a lost connection, a rate
   limit or an update of the server.
 
@@ -80,7 +83,7 @@ You need Go 1.27, Node 24 and Docker.
 make install
 make dev      # live reload on http://127.0.0.1:5173, with the simulated Spotify
 make check    # style, types and unit tests
-make e2e      # two people in two browsers, in desktop and phone size
+make e2e      # up to five people in their own browsers, in desktop and phone size
 ```
 
 The first run of `make e2e` needs a browser: `cd frontend && npx playwright install chromium`.
