@@ -13,7 +13,7 @@ const spotify = `127.0.0.1:${ports.spotify}`;
 export default defineConfig({
   testDir: 'e2e',
   workers: 1, // all tests share the simulated Spotify apps
-  timeout: 60_000, // Tutti only looks at an app every 20 seconds
+  timeout: 60_000, // some tests wait for the end of a song
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['html', { open: 'never' }], ['github']] : 'list',

@@ -177,11 +177,35 @@ test('a song that someone queues in Spotify joins their songs', async ({ visit }
 
   await inSpotify('ada', 'queue?track=demo14');
   await open(ada, 'Queue');
-  await expect(upNext(ada)).toContainText(['Harbour Lights', 'Orbit Song'], { timeout: 25_000 });
-  await expect(upNext(ada).last().getByRole('img', { name: 'Queued in Spotify' })).toBeVisible();
+  await expect(upNext(ada)).toContainText(['Orbit Song', 'Harbour Lights'], { timeout: 10_000 });
+  await expect(upNext(ada).first().getByRole('img', { name: 'Queued in Spotify' })).toBeVisible();
   await open(ada, 'Room');
   await expect(nowPlaying(ada)).toHaveText('Copper Sky');
   await expect(listener(ada, 'You')).toContainText(together);
+  await ada.getByRole('button', { name: 'Skip for everyone' }).click();
+  await expect(nowPlaying(ada)).toHaveText('Orbit Song');
+});
+
+test('everyone hears what someone does in Spotify', async ({ visit }) => {
+  const ada = await visit('ada');
+  const path = await startRoom(ada);
+  const ben = await join(visit, 'ben', path);
+  await open(ben, 'Room');
+  const everyoneHears = async (title: string) => {
+    await expect(nowPlaying(ben)).toHaveText(title, { timeout: 15_000 });
+    await expect(listener(ben, 'You')).toContainText(together, { timeout: 10_000 });
+  };
+  await inSpotify('ada', 'start?playlist=friday');
+  await everyoneHears('Night Bus Home');
+  await inSpotify('ada', 'next');
+  await everyoneHears('Second Balcony');
+  await inSpotify('ben', 'start?playlist=road');
+  await everyoneHears('Two Cities, One Rain');
+
+  await inSpotify('ben', 'pause');
+  await expect(ben.getByRole('heading', { name: 'You paused the music' })).toBeVisible({ timeout: 10_000 });
+  await inSpotify('ben', 'play');
+  await everyoneHears('Two Cities, One Rain');
 });
 
 test('someone whose app was closed gets back in', async ({ visit }) => {
