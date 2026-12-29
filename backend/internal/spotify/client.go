@@ -19,6 +19,7 @@ import (
 const (
 	requestTimeout    = 10 * time.Second
 	defaultRetryAfter = 5 * time.Second
+	quotaRetryAfter   = 15 * time.Minute
 	maxResponseBytes  = 4 << 20
 )
 
@@ -29,8 +30,12 @@ var (
 	ErrNoDevice        = errors.New("no Spotify app is open")
 )
 
-// RateLimitError means that Spotify wants no requests before Until.
-type RateLimitError struct{ Until time.Time }
+// RateLimitError means that Spotify wants no requests before Until. Besides the
+// limit for short bursts, all apps of a developer share a quota.
+type RateLimitError struct {
+	Until time.Time
+	Quota bool
+}
 
 func (e *RateLimitError) Error() string {
 	return "Spotify rate limit reached until " + e.Until.Format(time.TimeOnly)
@@ -58,8 +63,8 @@ type Client struct {
 	cfg  Config
 	http *http.Client
 
-	mu           sync.Mutex
-	blockedUntil time.Time
+	mu    sync.Mutex
+	limit *RateLimitError
 }
 
 func NewClient(cfg Config) *Client {
@@ -136,7 +141,7 @@ func (c *Client) request(ctx context.Context, token, method, path string, query 
 	}
 
 	if response.StatusCode == http.StatusTooManyRequests {
-		return c.block(response.Header.Get("Retry-After"))
+		return c.block(response.Header.Get("Retry-After"), content)
 	}
 	if response.StatusCode >= 300 {
 		return apiError(response.StatusCode, content)
@@ -149,22 +154,27 @@ func (c *Client) request(ctx context.Context, token, method, path string, query 
 }
 
 // All users share the limit of the app, so one refused request stops everyone.
-func (c *Client) block(retryAfter string) error {
+func (c *Client) block(retryAfter string, content []byte) error {
+	limit := &RateLimitError{Quota: bytes.Contains(content, []byte("QUOTA_EXCEEDED"))}
 	wait := defaultRetryAfter
+	if limit.Quota {
+		wait = quotaRetryAfter
+	}
 	if seconds, err := strconv.Atoi(retryAfter); err == nil && seconds > 0 {
 		wait = time.Duration(seconds) * time.Second
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.blockedUntil = time.Now().Add(wait)
-	return &RateLimitError{Until: c.blockedUntil}
+	limit.Until = time.Now().Add(wait)
+	c.limit = limit
+	return limit
 }
 
 func (c *Client) blocked() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if time.Now().Before(c.blockedUntil) {
-		return &RateLimitError{Until: c.blockedUntil}
+	if c.limit != nil && time.Now().Before(c.limit.Until) {
+		return c.limit
 	}
 	return nil
 }

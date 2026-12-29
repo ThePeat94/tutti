@@ -89,6 +89,17 @@ func TestRateLimitStopsFurtherRequests(t *testing.T) {
 	}
 }
 
+func TestAnExceededQuotaStopsRequestsForLonger(t *testing.T) {
+	session, _ := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = io.WriteString(w, `{"error":{"status":429,"message":"API quota exceeded","reason":"QUOTA_EXCEEDED"}}`)
+	})
+	var limit *RateLimitError
+	if err := session.Pause(t.Context()); !errors.As(err, &limit) || !limit.Quota || time.Until(limit.Until) < 10*time.Minute {
+		t.Errorf("error = %v", err)
+	}
+}
+
 func TestErrorsNameTheCause(t *testing.T) {
 	for _, test := range []struct {
 		status int

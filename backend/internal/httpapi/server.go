@@ -114,6 +114,8 @@ func (s *server) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusForbidden, "not_allowed", "Your Spotify account is not on the allowlist of this server. Ask its owner to add you.")
 	case errors.Is(err, spotify.ErrPremiumRequired):
 		writeError(w, http.StatusForbidden, "no_premium", "Listening together needs Spotify Premium.")
+	case errors.As(err, &limit) && limit.Quota:
+		writeError(w, http.StatusServiceUnavailable, "quota_exceeded", "Spotify allows this server no more requests for now. The music goes on, but searching has to wait.")
 	case errors.As(err, &limit):
 		writeError(w, http.StatusServiceUnavailable, "rate_limited", "Spotify gets too many requests right now. Try again in a minute.")
 	default:
