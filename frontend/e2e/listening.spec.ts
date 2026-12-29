@@ -81,6 +81,47 @@ test('two people listen to the same queue', async ({ visit }) => {
   await expect(nowPlaying(ben)).toHaveText('Harbour Lights');
 });
 
+test('a touch starts a song or a playlist for everyone', async ({ visit }) => {
+  const ada = await visit('ada');
+  const path = await startRoom(ada);
+  const ben = await join(visit, 'ben', path);
+  await open(ada, 'Library');
+  await ada.getByRole('button', { name: 'Play Friday kitchen' }).click();
+  await open(ben, 'Room');
+  await expect(nowPlaying(ben)).toHaveText('Night Bus Home');
+  await expect(listener(ben, 'You')).toContainText(together, { timeout: 10_000 });
+
+  await open(ben, 'Library');
+  await ben.getByRole('link', { name: /Long way home/ }).click();
+  await ben.getByRole('button', { name: 'Play Harbour Lights by Velvet Transit' }).click();
+  await open(ben, 'Queue');
+  await expect(upNext(ben)).toContainText(['Second Balcony', 'Borrowed Umbrella', 'Warm Static']);
+  await ben.getByRole('button', { name: /^Play Warm Static/ }).click();
+  await open(ada, 'Search');
+  await ada.getByRole('searchbox').fill('Copper Sky');
+  await ada.getByRole('button', { name: 'Play Copper Sky by Halden' }).click();
+
+  await open(ada, 'Room');
+  await expect(nowPlaying(ada)).toHaveText('Copper Sky');
+  for (const name of ['You', 'Ben']) {
+    await expect(listener(ada, name)).toContainText(together, { timeout: 10_000 });
+  }
+});
+
+test('the cover changes with the song', async ({ visit }) => {
+  const ada = await visit('ada');
+  await startRoom(ada);
+  await open(ada, 'Library');
+  await ada.getByRole('button', { name: 'Play Friday kitchen' }).click();
+  await open(ada, 'Room');
+  const covers = ada.getByRole('region', { name: 'Now playing' }).locator('img');
+  for (const title of ['Night Bus Home', 'Second Balcony', 'Warm Static']) {
+    await expect(nowPlaying(ada)).toHaveText(title);
+    await expect(covers).toHaveCount(1);
+    await ada.getByRole('button', { name: 'Skip for everyone' }).click();
+  }
+});
+
 test('everyone takes turns with their own songs', async ({ visit }) => {
   const ada = await visit('ada');
   const path = await startRoom(ada);
@@ -148,7 +189,7 @@ test('someone whose app was closed gets back in', async ({ visit }) => {
   await startRoom(ada);
   await open(ada, 'Library');
   await ada.getByRole('link', { name: /Friday kitchen/ }).click();
-  await ada.getByRole('button', { name: 'Shuffle and add' }).click();
+  await ada.getByRole('button', { name: 'Add to queue' }).click();
   await expect(ada.getByText('Added 8 songs from Friday kitchen')).toBeVisible();
   await inSpotify('ada', 'close');
 
