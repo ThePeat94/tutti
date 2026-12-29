@@ -1,0 +1,99 @@
+export type Me = { id: string; name: string; imageUrl: string; room: string };
+
+export type Track = { id: string; title: string; artists: string; imageUrl: string; durationMs: number };
+
+export type QueueItem = Track & { itemId: string; addedBy: string };
+
+export type Playlist = { id: string; name: string; imageUrl: string; tracks: number };
+
+export type Device = { id: string; name: string; type: string };
+
+export type Status =
+  | 'ready'
+  | 'syncing'
+  | 'in_sync'
+  | 'no_device'
+  | 'paused'
+  | 'elsewhere'
+  | 'unreachable'
+  | 'login_expired'
+  | 'not_allowed'
+  | 'no_premium';
+
+export type Listener = {
+  id: string;
+  name: string;
+  imageUrl: string;
+  status: Status;
+  driftMs: number;
+  device: string;
+};
+
+export type Room = {
+  code: string;
+  serverTime: number;
+  playing: boolean;
+  positionMs: number;
+  queue: QueueItem[];
+  listeners: Listener[];
+};
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const response = await fetch(`/api${path}`, {
+    method,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }).catch(() => {
+    throw new ApiError(0, 'offline', 'The server does not answer. Check your connection.');
+  });
+  if (response.status === 204) return undefined as T;
+  const content = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new ApiError(
+      response.status,
+      content.code ?? 'failed',
+      content.message ?? 'That did not work. Try again.',
+    );
+  }
+  return content;
+}
+
+export const loginUrl = (next: string) => `/api/auth/login?next=${encodeURIComponent(next)}`;
+
+export const api = {
+  me: () => request<Me>('GET', '/me'),
+  logout: () => request<void>('POST', '/auth/logout'),
+  search: (text: string) => request<Track[]>('GET', `/search?q=${encodeURIComponent(text)}`),
+  playlists: () => request<Playlist[]>('GET', '/playlists'),
+  devices: () => request<Device[]>('GET', '/devices'),
+  createRoom: () => request<{ code: string }>('POST', '/rooms'),
+  join: (code: string) => request<void>('POST', `/rooms/${encodeURIComponent(code)}/join`),
+};
+
+export function roomApi(code: string) {
+  const post = <T = void>(path: string, body?: unknown) => request<T>('POST', `/rooms/${code}${path}`, body);
+  return {
+    leave: () => post('/leave'),
+    play: () => post('/play'),
+    pause: () => post('/pause'),
+    skip: (itemId: string) => post('/skip', { itemId }),
+    seek: (itemId: string, positionMs: number) => post('/seek', { itemId, positionMs }),
+    rejoin: (deviceId = '') => post('/rejoin', { deviceId }),
+    addTrack: (id: string) => post<{ added: number }>('/queue', { trackIds: [id] }),
+    addPlaylist: (playlistId: string) => post<{ added: number }>('/queue', { playlistId }),
+    playNext: (itemId: string) => post(`/queue/${itemId}/next`),
+    remove: (itemId: string) => request<void>('DELETE', `/rooms/${code}/queue/${itemId}`),
+  };
+}
+
+export type RoomApi = ReturnType<typeof roomApi>;

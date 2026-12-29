@@ -1,0 +1,35 @@
+.discs {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: var(--disc, 6rem);
+  isolation: isolate;
+}
+
+.disc {
+  grid-area: 1 / 1;
+  width: var(--disc, 6rem);
+  height: var(--disc, 6rem);
+  border-radius: 50%;
+  mix-blend-mode: var(--overprint);
+  transition: translate 0.8s cubic-bezier(0.3, 0, 0.1, 1);
+}
+
+.arrive .disc {
+  animation: arrive 1.6s cubic-bezier(0.3, 0, 0.1, 1) both;
+}
+
+.arrive .disc:nth-child(odd) {
+  --from: -60vw;
+}
+
+.arrive .disc:nth-child(even) {
+  --from: 60vw;
+}
+
+@keyframes arrive {
+  from {
+    transform: translateX(var(--from));
+  }
+}

@@ -1,0 +1,98 @@
+:root {
+  --paper: #eeedf6;
+  --raised: #faf9fd;
+  --line: #d3d0e4;
+  --ink: #1d1842;
+  --ink-soft: #5b5680;
+  --accent: #3d4ef0;
+  --on-accent: #ffffff;
+  --overprint: multiply;
+  --display: "Anybody Variable", system-ui, sans-serif;
+  --text: "Schibsted Grotesk Variable", system-ui, sans-serif;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #1a1638;
+    --raised: #262150;
+    --line: #3d3770;
+    --ink: #f0eefc;
+    --ink-soft: #b1abd6;
+    --accent: #aab2ff;
+    --on-accent: #1a1638;
+    --overprint: screen;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 1rem / 1.5 var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+p,
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+h1,
+h2 {
+  font-family: var(--display);
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+input::placeholder {
+  color: var(--ink-soft);
+  opacity: 1;
+}
+
+button {
+  cursor: pointer;
+}
+
+a {
+  color: inherit;
+}
+
+img {
+  display: block;
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

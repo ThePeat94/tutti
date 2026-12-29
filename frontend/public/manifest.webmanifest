@@ -1,0 +1,10 @@
+{
+  "name": "Tutti",
+  "short_name": "Tutti",
+  "description": "Listen together, everyone in their own Spotify app.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#1a1638",
+  "theme_color": "#1a1638",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
