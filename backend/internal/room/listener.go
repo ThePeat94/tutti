@@ -481,7 +481,7 @@ func (l *listener) takeOverSongs(ctx context.Context, tracks []spotify.Track) (m
 	if len(tracks) == 0 {
 		return nil, nil
 	}
-	added, err := l.room.addFromSpotify(ctx, l.person.ID, tracks)
+	added, err := l.room.Add(ctx, l.person.ID, tracks, FromSpotify)
 	if err != nil && !errors.Is(err, ErrQueueFull) {
 		return tracks, err
 	}

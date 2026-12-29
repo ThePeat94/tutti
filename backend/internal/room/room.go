@@ -42,6 +42,15 @@ func newRoom(code string, state State, store Store, log *slog.Logger) *Room {
 	return r
 }
 
+// Source tells where the songs of a person come from.
+type Source int
+
+const (
+	Picked       Source = iota // one by one
+	FromPlaylist               // all at once
+	FromSpotify                // the queue of the person's own app
+)
+
 type Listener struct {
 	Person
 	Status Status
@@ -95,6 +104,32 @@ func (r *Room) Play(ctx context.Context, personID string) error {
 	})
 }
 
+// PlayNow plays the first of these songs at once, for everyone, and adds the
+// others. It returns how many of them fit.
+func (r *Room) PlayNow(ctx context.Context, personID string, tracks []spotify.Track, from Source) (added int, err error) {
+	items := newItems(personID, tracks, from)
+	err = r.change(ctx, func(s *State, now time.Time) error {
+		if !r.hasLocked(personID) {
+			return ErrNotInRoom
+		}
+		r.requestLocked(personID, "")
+		added = s.PlayNow(personID, items, now)
+		return nil
+	})
+	return added, err
+}
+
+// Jump plays a song now that is waiting in the queue.
+func (r *Room) Jump(ctx context.Context, personID, itemID string) error {
+	return r.change(ctx, func(s *State, now time.Time) error {
+		if !s.Jump(itemID, now) {
+			return ErrUnknownItem
+		}
+		r.requestLocked(personID, "")
+		return nil
+	})
+}
+
 func (r *Room) Pause(ctx context.Context) error {
 	return r.change(ctx, func(s *State, now time.Time) error {
 		s.Pause(now)
@@ -125,23 +160,11 @@ func (r *Room) Seek(ctx context.Context, itemID string, position time.Duration) 
 }
 
 // Add returns how many of the songs still fit into the queue of the person.
-func (r *Room) Add(ctx context.Context, personID string, tracks []spotify.Track) (added int, err error) {
-	return r.add(ctx, personID, tracks, false)
-}
-
-// addFromSpotify adds songs that a person has queued in their Spotify app.
-func (r *Room) addFromSpotify(ctx context.Context, personID string, tracks []spotify.Track) (added int, err error) {
-	return r.add(ctx, personID, tracks, true)
-}
-
-func (r *Room) add(ctx context.Context, personID string, tracks []spotify.Track, fromSpotify bool) (added int, err error) {
-	items := make([]Item, len(tracks))
-	for i, track := range tracks {
-		items[i] = Item{ID: rand.Text(), Track: track, AddedBy: personID, FromSpotify: fromSpotify}
-	}
+func (r *Room) Add(ctx context.Context, personID string, tracks []spotify.Track, from Source) (added int, err error) {
+	items := newItems(personID, tracks, from)
 	err = r.change(ctx, func(s *State, _ time.Time) error {
-		if !slices.ContainsFunc(r.listeners, func(l *listener) bool { return l.person.ID == personID }) {
-			return ErrNotInRoom // they have left while a playlist was loading
+		if !r.hasLocked(personID) {
+			return ErrNotInRoom
 		}
 		if added = s.Add(personID, items); added == 0 && len(items) > 0 {
 			return ErrQueueFull
@@ -149,6 +172,19 @@ func (r *Room) add(ctx context.Context, personID string, tracks []spotify.Track,
 		return nil
 	})
 	return added, err
+}
+
+func newItems(personID string, tracks []spotify.Track, from Source) []Item {
+	items := make([]Item, len(tracks))
+	for i, track := range tracks {
+		items[i] = Item{ID: rand.Text(), Track: track, AddedBy: personID, FromSpotify: from == FromSpotify, FromPlaylist: from == FromPlaylist}
+	}
+	return items
+}
+
+// hasLocked is false for people who have left while their songs were loading.
+func (r *Room) hasLocked(personID string) bool {
+	return slices.ContainsFunc(r.listeners, func(l *listener) bool { return l.person.ID == personID })
 }
 
 func (r *Room) Remove(ctx context.Context, personID, itemID string) error {

@@ -25,7 +25,7 @@ func randomEvening(p *party, seed uint64) {
 	random := rand.New(rand.NewPCG(seed, 0))
 	names := []string{"ada", "ben", "cleo", "dan", "eve"}
 	var songs []spotify.Track // written before the apps start and only read then
-	for i := range 500 {
+	for i := range 800 {
 		songs = append(songs, song(fmt.Sprint(i), time.Duration(20+random.IntN(200))*time.Second).Track)
 	}
 	used := 0
@@ -33,13 +33,13 @@ func randomEvening(p *party, seed uint64) {
 		used++
 		return songs[used-1]
 	}
-	add := func(name string) {
-		var tracks []spotify.Track
-		for range 1 + random.IntN(4) {
+	newSongs := func(count int) (tracks []spotify.Track) {
+		for range count {
 			tracks = append(tracks, newSong())
 		}
-		_, _ = p.room.Add(p.ctx, name, tracks)
+		return tracks
 	}
+	add := func(name string) { _, _ = p.room.Add(p.ctx, name, newSongs(1+random.IntN(4)), Picked) }
 	for _, name := range names {
 		p.players[name].Latency = time.Duration(100+random.IntN(900)) * time.Millisecond
 		p.players[name].Lookup = func(uri string) spotify.Track {
@@ -94,7 +94,7 @@ func randomEvening(p *party, seed uint64) {
 		if len(queue) > 0 {
 			some = queue[random.IntN(len(queue))]
 		}
-		action := random.IntN(16)
+		action := random.IntN(19)
 		history = append(history, fmt.Sprintf("%s:%d", name, action))
 		switch action {
 		case 0, 1:
@@ -121,6 +121,14 @@ func randomEvening(p *party, seed uint64) {
 			_ = p.room.Move(p.ctx, some.AddedBy, some.ID, random.IntN(5))
 		case 10:
 			p.must(p.room.Shuffle(p.ctx, name))
+		}
+		switch action {
+		case 16:
+			_, _ = p.room.PlayNow(p.ctx, name, newSongs(1), Picked)
+		case 17:
+			_, _ = p.room.PlayNow(p.ctx, name, newSongs(1+random.IntN(6)), FromPlaylist)
+		case 18:
+			_ = p.room.Jump(p.ctx, name, some.ID)
 		}
 		if name != "ada" {
 			switch action {

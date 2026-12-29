@@ -145,7 +145,7 @@ func (p *party) add(ids ...string) {
 	for _, id := range ids {
 		tracks = append(tracks, lookup("spotify:track:"+id))
 	}
-	_, err := p.room.Add(p.ctx, "ada", tracks)
+	_, err := p.room.Add(p.ctx, "ada", tracks, Picked)
 	p.must(err)
 }
 
@@ -663,10 +663,10 @@ func TestSongsQueuedInSpotifyWaitForSpace(t *testing.T) {
 	inBubble(t, []string{"ada", "ben"}, func(p *party) {
 		p.add("a", "b", "c", "d", "e", "f", "g", "h")
 		var many []spotify.Track
-		for i := range maxSongs {
+		for i := range MaxSongs {
 			many = append(many, lookup(fmt.Sprint(i)))
 		}
-		_, err := p.room.Add(p.ctx, "ben", many)
+		_, err := p.room.Add(p.ctx, "ben", many, Picked)
 		p.must(err)
 		p.play()
 		p.after(30 * time.Second)
@@ -805,6 +805,65 @@ func TestChangesDoNotLoadTheSongsAgain(t *testing.T) {
 			})
 		})
 	}
+}
+
+func (p *party) playNow(name string, from Source, ids ...string) {
+	p.Helper()
+	var tracks []spotify.Track
+	for _, id := range ids {
+		tracks = append(tracks, lookup("spotify:track:"+id))
+	}
+	added, err := p.room.PlayNow(p.ctx, name, tracks, from)
+	p.must(err)
+	if added != len(ids) {
+		p.Errorf("added %d songs", added)
+	}
+}
+
+func TestASongStartsAtOnceForEveryone(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.playNow("ada", Picked, "a")
+		p.after(5 * time.Second)
+		p.wantTogether("a", time.Second, "ada", "ben")
+
+		p.playNow("ben", FromPlaylist, "b", "c", "d")
+		p.after(5 * time.Second)
+		p.wantTogether("b", time.Second, "ada", "ben")
+		p.must(p.room.Jump(p.ctx, "ada", p.itemID("d")))
+		p.after(5 * time.Second)
+		p.wantTogether("d", time.Second, "ada", "ben")
+		p.after(3 * time.Minute)
+		p.wantTogether("c", time.Second, "ada", "ben")
+
+		p.must(p.room.Pause(p.ctx))
+		p.after(time.Minute)
+		p.playNow("ada", Picked, "c") // the same song again
+		p.after(5 * time.Second)
+		p.wantTogether("c", time.Second, "ada", "ben")
+		if position := p.room.Snapshot().Position; position > 10*time.Second {
+			p.Errorf("the song goes on at %s", position)
+		}
+	})
+}
+
+func TestWhoeverChoosesASongHearsIt(t *testing.T) {
+	inBubble(t, []string{"ada", "ben", "cleo"}, func(p *party) {
+		p.add("a", "b", "c")
+		p.play()
+		p.after(10 * time.Second)
+		p.players["ben"].PressPause()
+		p.players["cleo"].PressPause()
+		p.after(time.Minute)
+		p.wantStatus("ben", StatusPaused)
+
+		p.playNow("ben", Picked, "x")
+		p.after(10 * time.Second)
+		p.wantTogether("x", time.Second, "ada", "ben")
+		p.wantStatus("cleo", StatusPaused)
+		p.must(p.room.Jump(p.ctx, "cleo", p.itemID("c")))
+		p.after(10 * time.Second)
+		p.wantTogether("c", time.Second, "ada", "ben", "cleo")
+	})
 }
 
 func TestTwoPeopleSkipOneSong(t *testing.T) {
@@ -1072,7 +1131,7 @@ func TestARoomHoldsFivePeople(t *testing.T) {
 func TestLeavingStopsTheMusic(t *testing.T) {
 	inBubble(t, []string{"ada", "ben"}, func(p *party) {
 		p.add("a", "b")
-		_, err := p.room.Add(p.ctx, "ben", []spotify.Track{lookup("spotify:track:x")})
+		_, err := p.room.Add(p.ctx, "ben", []spotify.Track{lookup("spotify:track:x")}, Picked)
 		p.must(err)
 		p.play()
 		p.after(30 * time.Second)
@@ -1082,7 +1141,10 @@ func TestLeavingStopsTheMusic(t *testing.T) {
 		}
 		p.wantPaused("ben")
 		p.wantTogether("a", time.Second, "ada")
-		if _, err := p.room.Add(p.ctx, "ben", []spotify.Track{lookup("y")}); !errors.Is(err, ErrNotInRoom) {
+		if _, err := p.room.PlayNow(p.ctx, "ben", []spotify.Track{lookup("y")}, Picked); !errors.Is(err, ErrNotInRoom) {
+			p.Errorf("error = %v", err)
+		}
+		if _, err := p.room.Add(p.ctx, "ben", []spotify.Track{lookup("y")}, Picked); !errors.Is(err, ErrNotInRoom) {
 			t.Errorf("add after leaving: %v", err)
 		}
 

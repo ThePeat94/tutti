@@ -216,7 +216,11 @@ func (s *server) addToQueue(w http.ResponseWriter, r *http.Request, user store.U
 	if body.Shuffle {
 		rand.Shuffle(len(tracks), func(i, j int) { tracks[i], tracks[j] = tracks[j], tracks[i] })
 	}
-	added, err := current.Add(r.Context(), user.ID, tracks)
+	source := room.Picked
+	if body.PlaylistID != "" {
+		source = room.FromPlaylist
+	}
+	added, err := current.Add(r.Context(), user.ID, tracks, source)
 	if err != nil {
 		s.fail(w, err)
 		return

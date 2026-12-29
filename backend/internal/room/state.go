@@ -14,7 +14,7 @@ const (
 	// Commands need a moment to reach every Spotify app. Starting the clock
 	// slightly later keeps the first notes of a song audible.
 	startDelay = 600 * time.Millisecond
-	maxSongs   = 100 // per person
+	MaxSongs   = 100 // per person
 )
 
 type Item struct {
@@ -23,6 +23,9 @@ type Item struct {
 	AddedBy string        `json:"addedBy"`
 	// FromSpotify is set for songs that the person has queued in their Spotify app.
 	FromSpotify bool `json:"fromSpotify,omitempty"`
+	// FromPlaylist is set for songs that came with a playlist. The ones that a
+	// person has picked one by one come before them.
+	FromPlaylist bool `json:"fromPlaylist,omitempty"`
 }
 
 // State is the queue and the clock of a room. The first item is the current
@@ -111,19 +114,66 @@ func (s *State) Seek(position time.Duration, now time.Time) {
 	}
 }
 
-// Add appends songs to the ones of a person, as far as they fit.
-func (s *State) Add(person string, items []Item) (added int) {
-	free := maxSongs
-	for _, item := range s.Queue {
-		if item.AddedBy == person {
-			free--
-		}
+// PlayNow replaces the current song with the first of these songs. The others
+// are added, and a playlist takes the place of the one before.
+func (s *State) PlayNow(person string, items []Item, now time.Time) (added int) {
+	if len(items) == 0 {
+		return 0
 	}
-	added = min(len(items), max(0, free))
-	s.Queue = append(s.Queue, items[:added]...)
+	s.Queue = append([]Item{items[0]}, s.Queue[min(1, len(s.Queue)):]...)
+	if items[0].FromPlaylist {
+		s.rearrange(person, func(own []Item) []Item { return slices.DeleteFunc(own, isFromPlaylist) })
+	}
+	s.begin(now)
+	return 1 + s.Add(person, items[1:])
+}
+
+// Jump plays an upcoming song now. The ones before it stay in the queue.
+func (s *State) Jump(id string, now time.Time) (found bool) {
+	index := slices.IndexFunc(s.Queue, func(item Item) bool { return item.ID == id })
+	if index < 1 {
+		return false
+	}
+	s.Queue[0] = s.Queue[index]
+	s.Queue = slices.Delete(s.Queue, index, index+1)
+	s.takeTurns()
+	s.begin(now)
+	return true
+}
+
+func (s *State) begin(now time.Time) {
+	s.Playing, s.Position, s.Since = true, 0, now.Add(startDelay)
+}
+
+// Add gives songs to a person, as far as they fit. The ones that someone has
+// picked come before the ones of a playlist, whose end makes space for them.
+func (s *State) Add(person string, items []Item) (added int) {
+	if len(items) > 0 && len(s.Queue) == 0 {
+		s.Queue = items[:1:1]
+		return 1 + s.Add(person, items[1:])
+	}
+	space := MaxSongs
+	if current, ok := s.Current(); ok && current.AddedBy == person {
+		space--
+	}
+	s.rearrange(person, func(own []Item) []Item {
+		place := slices.IndexFunc(own, isFromPlaylist)
+		if place < 0 || len(items) == 0 || items[0].FromPlaylist {
+			place = len(own)
+		}
+		for last := len(own) - 1; last >= place && len(own)+len(items) > space; last-- {
+			if own[last].FromPlaylist {
+				own = slices.Delete(own, last, last+1)
+			}
+		}
+		added = min(len(items), max(0, space-len(own)))
+		return slices.Insert(own, place, items[:added]...)
+	})
 	s.takeTurns()
 	return added
 }
+
+func isFromPlaylist(item Item) bool { return item.FromPlaylist }
 
 // takeTurns sorts the upcoming songs. The order of the turns stays, and so does
 // the order that everyone has chosen for their own songs.
@@ -156,7 +206,7 @@ func (s *State) takeTurns() {
 }
 
 // rearrange changes the upcoming songs of one person and leaves the turns of
-// everyone else alone.
+// everyone else alone. Additional songs go to the end.
 func (s *State) rearrange(person string, change func(own []Item) []Item) {
 	if len(s.Queue) == 0 {
 		return
@@ -176,7 +226,7 @@ func (s *State) rearrange(person string, change func(own []Item) []Item) {
 			queue, own = append(queue, own[0]), own[1:]
 		}
 	}
-	s.Queue = queue
+	s.Queue = append(queue, own...)
 }
 
 // Remove takes out an upcoming song. Everyone only decides about their own.

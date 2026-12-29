@@ -86,16 +86,26 @@ func TestQueueChangesLeaveTheCurrentSongAlone(t *testing.T) {
 	}
 }
 
-// add names the songs after the person: a1, a2 and so on.
-func (s *State) add(person string, numbers ...string) {
-	var items []Item
+// songsOf names the songs after the person: a1, a2 and so on.
+func songsOf(person string, numbers ...string) (items []Item) {
 	for _, number := range numbers {
 		item := song(person+number, time.Minute)
 		item.AddedBy = person
 		items = append(items, item)
 	}
-	s.Add(person, items)
+	return items
 }
+
+// playlistOf names them aA, aB and so on.
+func playlistOf(person string, letters ...string) []Item {
+	items := songsOf(person, letters...)
+	for i := range items {
+		items[i].FromPlaylist = true
+	}
+	return items
+}
+
+func (s *State) add(person string, numbers ...string) { s.Add(person, songsOf(person, numbers...)) }
 
 func order(s State) string {
 	var ids []string
@@ -167,7 +177,7 @@ func TestShuffleOnlyMixesTheOwnSongs(t *testing.T) {
 
 func TestOnePersonCannotFillTheQueue(t *testing.T) {
 	var s State
-	if s.Add("a", make([]Item, maxSongs-1)) != maxSongs-1 {
+	if s.Add("a", make([]Item, MaxSongs-1)) != MaxSongs-1 {
 		t.Error("the songs do not fit")
 	}
 	for i := range s.Queue {
@@ -178,5 +188,63 @@ func TestOnePersonCannotFillTheQueue(t *testing.T) {
 	}
 	if added := s.Add("b", make([]Item, 5)); added != 5 {
 		t.Errorf("added %d songs of somebody else", added)
+	}
+}
+
+func TestPlayNow(t *testing.T) {
+	var s State
+	want := func(step, expected string) {
+		t.Helper()
+		if got := order(s); got != expected || !s.Playing || s.PositionAt(start.Add(startDelay+time.Second)) != time.Second {
+			t.Errorf("%s: queue = %s at %s, want %s", step, got, s.PositionAt(start), expected)
+		}
+	}
+	s.PlayNow("a", songsOf("a", "1"), start)
+	want("the first song", "a1")
+	s.PlayNow("a", playlistOf("a", "A", "B", "C"), start)
+	want("a playlist goes on with its songs", "aA aB aC")
+	s.add("a", "2")
+	s.add("b", "1", "2")
+	want("picked songs come before the playlist", "aA b1 a2 b2 aB aC")
+	s.add("a", "3")
+	want("one after the other", "aA b1 a2 b2 a3 aB aC")
+	s.PlayNow("b", songsOf("b", "3"), start)
+	want("a single song leaves the queue alone", "b3 a2 b1 a3 b2 aB aC")
+	s.PlayNow("a", playlistOf("a", "D", "E"), start)
+	want("the next playlist replaces the one before", "aD b1 a2 b2 a3 aE")
+	if s.PlayNow("a", nil, start) != 0 {
+		t.Error("nothing was added")
+	}
+	want("nothing changes without songs", "aD b1 a2 b2 a3 aE")
+}
+
+func TestJump(t *testing.T) {
+	s := State{Queue: songsOf("a", "1", "2", "3")}
+	s.add("b", "1", "2")
+	if !s.Jump("a3", start) || order(s) != "a3 b1 a2 b2" || !s.Playing {
+		t.Errorf("queue = %s", order(s))
+	}
+	if !s.Jump("b2", start) || order(s) != "b2 a2 b1" {
+		t.Errorf("queue = %s", order(s))
+	}
+	if s.Jump("b2", start) || s.Jump("unknown", start) {
+		t.Error("only upcoming songs can be chosen")
+	}
+}
+
+func TestPickedSongsTakeTheSpaceOfAPlaylist(t *testing.T) {
+	var letters []string
+	for number := range MaxSongs + 20 {
+		letters = append(letters, "P"+strconv.Itoa(number))
+	}
+	var s State
+	if added := s.PlayNow("a", playlistOf("a", letters...), start); added != MaxSongs {
+		t.Errorf("added %d songs", added)
+	}
+	if added := s.Add("a", playlistOf("a", "X")); added != 0 {
+		t.Error("a second playlist does not push out the first one")
+	}
+	if added := s.Add("a", songsOf("a", "1", "2")); added != 2 || len(s.Queue) != MaxSongs || !strings.HasPrefix(order(s), "aP0 a1 a2 aP1 ") || !strings.HasSuffix(order(s), " aP97") {
+		t.Errorf("added %d songs: %s", added, order(s))
 	}
 }
