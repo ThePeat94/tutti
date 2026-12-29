@@ -148,8 +148,10 @@ func (m *Manager) Leave(ctx context.Context, personID string) error {
 	}
 
 	if l := r.remove(personID); l != nil && l.following {
-		if err := l.player.Pause(ctx); err != nil {
-			l.log.Warn("could not pause after leaving", "error", err)
+		if _, left := l.hasLeft(ctx); !left {
+			if err := l.player.Pause(ctx); err != nil {
+				l.log.Warn("could not pause after leaving", "error", err)
+			}
 		}
 	}
 	if r.people() == 0 {

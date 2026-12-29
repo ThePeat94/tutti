@@ -29,6 +29,8 @@ const (
 	maxLead        = 2500 * time.Millisecond
 	almostOver     = 2 * time.Second
 	lastQueueLook  = 8 * time.Second // before the end of a song
+	lastLook       = 7 * time.Second // before sending the next song
+	lookLasts      = 5 * time.Second
 	handoverMargin = 200 * time.Millisecond
 	untilSomething = 24 * time.Hour // only a wake-up ends this wait earlier
 )
@@ -117,6 +119,7 @@ type listener struct {
 	skipped     string // ID of the item that the app does not play
 	corrections int
 	failures    int
+	seenAt      time.Time
 	nextCheck   time.Time
 	nextLook    time.Time // at the queue of the app
 	retryAt     time.Time
@@ -154,11 +157,15 @@ func (l *listener) step(ctx context.Context) time.Duration {
 		}
 	}
 
-	now := time.Now()
 	if l.skipped != "" && state.Playing && l.skipped != state.Queue[0].ID {
-		// The person may have stopped what the app has played meanwhile.
-		l.skipped, l.unsure, l.following = "", l.following, false
+		status, left := l.hasLeft(ctx)
+		l.skipped, l.epoch = "", -1
+		l.upcoming.forget()
+		if left {
+			return l.stepAway(status)
+		}
 	}
+	now := time.Now()
 	switch {
 	case !state.Playing:
 		return l.rest(ctx)
@@ -185,6 +192,9 @@ func (l *listener) step(ctx context.Context) time.Duration {
 	}
 
 	handover := l.untilHandover(state, now)
+	if last := now.Add(handover - lastLook); l.confirmed && l.seenAt.Before(last) && last.Before(l.nextCheck) {
+		l.nextCheck = last // someone who has just paused should not hear the next song
+	}
 	switch {
 	case handover <= 0:
 		return l.handOver(ctx, state, epoch)
@@ -237,7 +247,9 @@ func (l *listener) handOver(ctx context.Context, state State, epoch int) time.Du
 
 // rest pauses the music that we have started.
 func (l *listener) rest(ctx context.Context) time.Duration {
-	if l.following {
+	if status, left := l.hasLeft(ctx); left {
+		l.stepAway(status)
+	} else if l.following {
 		if err := l.player.Pause(ctx); err != nil && !errors.Is(err, spotify.ErrNoDevice) {
 			return l.fail(err)
 		}
@@ -264,6 +276,9 @@ func (l *listener) follow(ctx context.Context, state State, epoch int) time.Dura
 	if !l.following || l.eager {
 		return l.takeOver(ctx, state, epoch)
 	}
+	if status, left := l.hasLeft(ctx); left {
+		return l.stepAway(status)
+	}
 
 	var err error
 	switch {
@@ -279,6 +294,32 @@ func (l *listener) follow(ctx context.Context, state State, epoch int) time.Dura
 		return l.start(ctx, state, epoch)
 	}
 	return l.settle(ctx, state, epoch, err)
+}
+
+// hasLeft looks before a command whether the person has paused their app or
+// chosen other music meanwhile. The command would overrule them.
+func (l *listener) hasLeft(ctx context.Context) (Status, bool) {
+	left := time.Until(l.ends)
+	played := l.upcoming.current.Track.Duration - left
+	switch {
+	case !l.following:
+		return "", false
+	case l.skipped != "": // nobody has looked for minutes
+	case !l.confirmed, time.Since(l.seenAt) < lookLasts, min(left, played) < boundary:
+		return "", false
+	}
+	seen, err := l.player.Playback(ctx)
+	if err != nil || seen == nil {
+		return "", false // the command fails as well
+	}
+	l.seenAt = time.Now()
+	switch {
+	case !seen.Playing:
+		return StatusPaused, true
+	case !l.upcoming.knows(seen):
+		return StatusElsewhere, true
+	}
+	return "", false
 }
 
 // takeOver looks first, because the person may have used their app meanwhile.
@@ -473,8 +514,8 @@ func (l *listener) check(ctx context.Context, state State, epoch int) time.Durat
 	if err != nil {
 		return l.fail(err)
 	}
-	l.failures = 0
-	l.nextCheck = time.Now().Add(pollInterval)
+	l.failures, l.seenAt = 0, time.Now()
+	l.nextCheck = l.seenAt.Add(pollInterval)
 
 	want := expectation{item: state.Queue[0], known: l.upcoming.knows, confirmed: l.confirmed, tolerance: tolerance}
 	first := !l.confirmed
@@ -552,7 +593,6 @@ func (l *listener) skip(ctx context.Context, item Item, seen *spotify.Playback) 
 		l.following = false
 	}
 	l.skipped = item.ID
-	l.upcoming.forget()
 	l.show(StatusUnplayable, 0)
 	return untilSomething
 }

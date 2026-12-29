@@ -260,6 +260,70 @@ func TestASongThatIsMissingInACountry(t *testing.T) {
 	})
 }
 
+func TestLeavingWhileASongIsMissing(t *testing.T) {
+	own := song("own", time.Hour).Track
+	for name, test := range map[string]struct {
+		act, then func(p *party)
+		hears     string
+		status    Status
+	}{
+		"paused": {
+			act: func(p *party) { p.players["ben"].PressPause() }, status: StatusPaused,
+		},
+		"own music": {
+			act: func(p *party) { p.players["ben"].Choose(own) }, hears: "own", status: StatusElsewhere,
+		},
+		"paused, then the room as well": {
+			act: func(p *party) { p.players["ben"].PressPause() }, status: StatusPaused,
+			then: func(p *party) { p.must(p.room.Pause(p.ctx)); p.after(5 * time.Second); p.play() },
+		},
+		"own music while the room pauses": {
+			act: func(p *party) { p.players["ben"].Choose(own) }, hears: "own", status: StatusElsewhere,
+			then: func(p *party) { p.must(p.room.Pause(p.ctx)) },
+		},
+		"own music, then out of the room": {
+			act: func(p *party) { p.players["ben"].Choose(own) }, hears: "own",
+			then: func(p *party) { p.must(p.manager.Leave(p.ctx, "ben")) },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inBubble(t, []string{"ada", "ben"}, func(p *party) {
+				p.players["ben"].Missing = []string{"b"}
+				p.add("a", "b", "c", "d")
+				p.play()
+				p.after(4 * time.Minute)
+				test.act(p)
+				p.after(time.Minute)
+				if test.then != nil {
+					test.then(p)
+				}
+				p.after(90 * time.Second) // c has begun
+				p.wantStatus("ben", test.status)
+				if test.hears == "" {
+					p.wantPaused("ben")
+				} else {
+					p.wantHeard(test.hears, 5*time.Second, "ben")
+				}
+			})
+		})
+	}
+}
+
+func TestAMissingSongDoesNotCountForTheNextOne(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.players["ben"].Missing = []string{"b"}
+		p.add("a", "b", "c", "d")
+		p.play()
+		for p.itemID("b") != "" {
+			p.after(100 * time.Millisecond)
+		}
+		p.after(1500 * time.Millisecond)
+		p.players["ben"].PressNext()
+		p.after(30 * time.Second)
+		p.wantTogether("c", time.Second, "ada", "ben")
+	})
+}
+
 func TestTheLastSongIsMissingInACountry(t *testing.T) {
 	inBubble(t, []string{"ada", "ben"}, func(p *party) {
 		p.players["ben"].Missing = []string{"b"}
@@ -295,6 +359,42 @@ func TestPausingInSpotifyOnlyAffectsOnePerson(t *testing.T) {
 		p.after(30 * time.Second)
 		p.wantTogether("b", time.Second, "ada", "ben")
 		p.wantStatus("ben", StatusInSync)
+	})
+}
+
+func TestNobodyOverrulesAPauseInSpotify(t *testing.T) {
+	for name, act := range map[string]func(p *party){
+		"skip":  func(p *party) { p.must(p.room.Skip(p.ctx, p.itemID("a"))) },
+		"seek":  func(p *party) { p.must(p.room.Seek(p.ctx, p.itemID("a"), 2*time.Minute)) },
+		"pause": func(p *party) { p.must(p.room.Pause(p.ctx)); p.after(time.Second); p.play() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			inBubble(t, []string{"ada", "ben"}, func(p *party) {
+				p.add("a", "b", "c")
+				p.play()
+				p.after(40 * time.Second)
+				p.players["ben"].PressPause()
+				p.after(6 * time.Second) // the next look is not due yet
+				act(p)
+				p.after(30 * time.Second)
+				p.wantPaused("ben")
+				p.wantStatus("ben", StatusPaused)
+			})
+		})
+	}
+}
+
+func TestAPauseCountsBeforeAChangedQueue(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a", "b", "c")
+		p.play()
+		p.after(30 * time.Second)
+		p.must(p.room.Remove(p.ctx, "ada", p.itemID("b"))) // so the apps need a new list
+		p.after(2*time.Minute + 20*time.Second)
+		p.players["ben"].PressPause()
+		p.after(30 * time.Second)
+		p.wantTogether("c", time.Second, "ada")
+		p.wantPaused("ben")
 	})
 }
 
