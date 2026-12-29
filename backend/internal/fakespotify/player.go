@@ -26,15 +26,18 @@ type Player struct {
 	active   bool
 	list     []spotify.Track
 	index    int
+	context  string // the playlist that the list is from, if the person has started it
 	queued   []spotify.Track
 	between  *spotify.Track // a queued song that plays before the list goes on
 	playing  bool
 	position time.Duration
 	since    time.Time
 	shuffle  bool
+	repeat   bool
 	missing  []string // IDs of songs that are not available in the country
 	failure  error
 	commands []string
+	requests int
 }
 
 var Autoplay = spotify.Track{ID: "autoplay", URI: "spotify:track:autoplay", Title: "Chosen by Spotify", Artists: "Somebody", Duration: 3 * time.Minute}
@@ -42,6 +45,7 @@ var Autoplay = spotify.Track{ID: "autoplay", URI: "spotify:track:autoplay", Titl
 func (p *Player) Playback(context.Context) (*spotify.Playback, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.requests++
 	if p.failure != nil {
 		return nil, p.failure
 	}
@@ -50,7 +54,7 @@ func (p *Player) Playback(context.Context) (*spotify.Playback, error) {
 	}
 	now := time.Now()
 	p.roll(now)
-	seen := &spotify.Playback{At: now, Device: *p.device, Playing: p.playing, Position: p.positionAt(now), Shuffle: p.shuffle}
+	seen := &spotify.Playback{At: now, Device: *p.device, Playing: p.playing, Position: p.positionAt(now), Shuffle: p.shuffle, Repeat: p.repeat, Context: p.context}
 	if len(p.list) > 0 {
 		seen.Track = p.current()
 	}
@@ -60,6 +64,7 @@ func (p *Player) Playback(context.Context) (*spotify.Playback, error) {
 func (p *Player) Queue(context.Context) (*spotify.Queue, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.requests++
 	if p.failure != nil {
 		return nil, p.failure
 	}
@@ -88,9 +93,23 @@ func (p *Player) advance() {
 	p.skipMissing()
 }
 
+// ContextTracks returns the songs after one of them in the playlist that plays.
+func (p *Player) ContextTracks(_ context.Context, uri string, after spotify.Track, _ bool, limit int) ([]spotify.Track, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.requests++
+	index := slices.IndexFunc(p.list, func(track spotify.Track) bool { return track.URI == after.URI })
+	if p.failure != nil || uri == "" || uri != p.context || index < 0 {
+		return nil, p.failure
+	}
+	rest := p.list[index+1:]
+	return slices.Clone(rest[:min(len(rest), limit)]), nil
+}
+
 func (p *Player) Devices(context.Context) ([]spotify.Device, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.requests++
 	if p.device == nil {
 		return nil, p.failure
 	}
@@ -99,7 +118,7 @@ func (p *Player) Devices(context.Context) ([]spotify.Device, error) {
 
 func (p *Player) Play(_ context.Context, uris []string, position time.Duration, deviceID string) error {
 	return p.command("play", deviceID, func(now time.Time) {
-		p.list = nil
+		p.list, p.context = nil, ""
 		for _, uri := range uris {
 			p.list = append(p.list, p.Lookup(uri))
 		}
@@ -147,12 +166,17 @@ func (p *Player) Seek(_ context.Context, position time.Duration) error {
 }
 
 func (p *Player) PlayInOrder(context.Context) error {
-	return p.command("order", "", func(time.Time) { p.shuffle = false })
+	return p.command("order", "", func(time.Time) { p.shuffle, p.repeat = false, false })
+}
+
+func (p *Player) StopRepeating(context.Context) error {
+	return p.command("no repeat", "", func(time.Time) { p.repeat = false })
 }
 
 func (p *Player) command(name, deviceID string, apply func(time.Time)) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.requests++
 	if p.failure != nil {
 		return p.failure
 	}
@@ -215,8 +239,8 @@ func (p *Player) Close() {
 // Reset closes the app and forgets everything it was playing.
 func (p *Player) Reset() {
 	p.change(func(time.Time) {
-		p.device, p.active, p.playing, p.shuffle = nil, false, false, false
-		p.list, p.index, p.queued, p.between, p.position = nil, 0, nil, nil, 0
+		p.device, p.active, p.playing, p.shuffle, p.repeat = nil, false, false, false, false
+		p.list, p.index, p.context, p.queued, p.between, p.position = nil, 0, "", nil, nil, 0
 	})
 }
 
@@ -234,6 +258,19 @@ func (p *Player) PressNext() {
 	})
 }
 
+// PressPrevious begins the song again, or the one before it if it has just begun.
+func (p *Player) PressPrevious() {
+	p.change(func(now time.Time) {
+		if p.positionAt(now) < 3*time.Second {
+			if p.between == nil && p.index > 0 {
+				p.index--
+			}
+			p.between = nil
+		}
+		p.playing, p.position, p.since = len(p.list) > 0, 0, now
+	})
+}
+
 // AddToQueue is what "Add to queue" in the menu of a song does. Spotify does not
 // offer it for songs that are missing in the country.
 func (p *Player) AddToQueue(track spotify.Track) {
@@ -244,25 +281,55 @@ func (p *Player) AddToQueue(track spotify.Track) {
 	})
 }
 
-func (p *Player) Choose(track spotify.Track) {
+// Choose plays a single song, like one from the search.
+func (p *Player) Choose(track spotify.Track) { p.Start("", []spotify.Track{track}, 0) }
+
+// Start plays a playlist or an album from one of its songs on.
+func (p *Player) Start(uri string, tracks []spotify.Track, index int) {
 	p.change(func(now time.Time) {
-		p.between = nil
-		p.list, p.index, p.playing, p.position, p.since = []spotify.Track{track}, 0, true, 0, now
+		p.between, p.context = nil, uri
+		p.list, p.index, p.playing, p.position, p.since = slices.Clone(tracks), index, true, 0, now
+		p.skipMissing()
 	})
 }
 
-// Jump moves the position, like a pause for loading does.
+// Drag moves the position to where the person lets go of it.
+func (p *Player) Drag(position time.Duration) {
+	p.change(func(now time.Time) { p.position, p.since = position, now })
+}
+
+// Reorder changes what comes after the current song, like shuffle does.
+func (p *Player) Reorder(tracks []spotify.Track) {
+	p.change(func(time.Time) { p.list = slices.Clone(tracks) })
+}
+
+// Stall stops the sound for a while, like a bad connection does.
+func (p *Player) Stall(d time.Duration) {
+	p.change(func(now time.Time) { p.position, p.since = p.positionAt(now), now.Add(d) })
+}
+
+// Jump moves the position a little.
 func (p *Player) Jump(by time.Duration) {
 	p.change(func(time.Time) { p.position += by })
 }
 
 func (p *Player) TurnOnShuffle() { p.change(func(time.Time) { p.shuffle = true }) }
+func (p *Player) TurnOnRepeat()  { p.change(func(time.Time) { p.repeat = true }) }
 
 // Miss moves the person to a country without the songs with these IDs.
 func (p *Player) Miss(ids ...string) { p.change(func(time.Time) { p.missing = ids }) }
 
 // Fail makes every request end with err, until it is called with nil.
 func (p *Player) Fail(err error) { p.change(func(time.Time) { p.failure = err }) }
+
+// Requests counts the requests since the last call.
+func (p *Player) Requests() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	requests := p.requests
+	p.requests = 0
+	return requests
+}
 
 // Commands lists what the player was told to do since the last call.
 func (p *Player) Commands() []string {

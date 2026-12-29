@@ -69,7 +69,7 @@ func NewServer() *Server {
 		return p.Seek(r.Context(), milliseconds(r.URL.Query().Get("position_ms")))
 	}))
 	s.mux.HandleFunc("PUT /v1/me/player/shuffle", s.command(func(p *Player, r *http.Request) error { return p.PlayInOrder(r.Context()) }))
-	s.mux.HandleFunc("PUT /v1/me/player/repeat", s.command(func(p *Player, r *http.Request) error { return p.PlayInOrder(r.Context()) }))
+	s.mux.HandleFunc("PUT /v1/me/player/repeat", s.command(func(p *Player, r *http.Request) error { return p.StopRepeating(r.Context()) }))
 	s.mux.HandleFunc("POST /people/{id}/{action}", s.act)
 	return s
 }
@@ -225,7 +225,13 @@ func (s *Server) playback(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	body := map[string]any{
 		"device": seen.Device, "is_playing": seen.Playing, "progress_ms": seen.Position.Milliseconds(),
-		"shuffle_state": seen.Shuffle, "repeat_state": "off", "item": nil,
+		"shuffle_state": seen.Shuffle, "repeat_state": "off", "item": nil, "context": nil,
+	}
+	if seen.Repeat {
+		body["repeat_state"] = "context"
+	}
+	if seen.Context != "" {
+		body["context"] = map[string]string{"uri": seen.Context}
 	}
 	if seen.Track.ID != "" {
 		body["item"] = trackJSON(seen.Track)
@@ -285,8 +291,19 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request) {
 		player.PressPlay()
 	case "next":
 		player.PressNext()
+	case "previous":
+		player.PressPrevious()
+	case "seek":
+		player.Drag(milliseconds(r.URL.Query().Get("position_ms")))
 	case "queue":
 		player.AddToQueue(findTrack("spotify:track:" + r.URL.Query().Get("track")))
+	case "start":
+		index := slices.IndexFunc(playlists, func(p playlist) bool { return p.id == r.URL.Query().Get("playlist") })
+		if index < 0 {
+			http.NotFound(w, r)
+			return
+		}
+		player.Start("spotify:playlist:"+playlists[index].id, playlists[index].tracks(), 0)
 	case "close":
 		player.Close()
 	case "open":
