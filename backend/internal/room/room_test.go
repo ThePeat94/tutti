@@ -108,6 +108,19 @@ func (p *party) open() {
 	p.must(err)
 }
 
+// restart stops the server for a while. The apps play on.
+func (p *party) restart(downtime time.Duration) {
+	p.Helper()
+	code := p.room.Code
+	for name := range p.players {
+		p.room.remove(name)
+	}
+	p.room.songEnd.Stop()
+	p.after(downtime)
+	p.open()
+	p.room = p.manager.rooms[code]
+}
+
 // lookup gives every song a length of three minutes.
 func lookup(uri string) spotify.Track {
 	id := strings.TrimPrefix(uri, "spotify:track:")
@@ -491,13 +504,7 @@ func TestARestartDoesNotAddTheSameSongsAgain(t *testing.T) {
 		p.after(30 * time.Second)
 		p.players["ben"].AddToQueue(lookup("x"))
 		p.after(30 * time.Second)
-		code := p.room.Code
-		for _, name := range []string{"ada", "ben"} {
-			p.room.remove(name)
-		}
-		p.room.songEnd.Stop()
-		p.open()
-		p.room = p.manager.rooms[code]
+		p.restart(0)
 		p.after(30 * time.Second)
 		if got := p.order(); got != "a x b c" {
 			t.Errorf("queue = %s", got)
@@ -712,17 +719,31 @@ func TestRestartContinuesWhereTheMusicIs(t *testing.T) {
 		p.add("a", "b", "c")
 		p.play()
 		p.after(time.Minute)
-		code := p.room.Code
-		for _, name := range []string{"ada", "ben"} {
-			p.room.remove(name)
-		}
-		p.room.songEnd.Stop()
-		p.after(3 * time.Minute)
-
-		p.open()
-		p.room = p.manager.rooms[code]
+		p.restart(3 * time.Minute)
 		p.after(20 * time.Second)
 		p.wantTogether("b", time.Second, "ada", "ben")
+	})
+}
+
+func TestARestartDoesNotStartAPausedApp(t *testing.T) {
+	inBubble(t, []string{"ada", "ben", "cleo"}, func(p *party) {
+		p.add("a", "b")
+		p.play()
+		p.after(30 * time.Second)
+		p.players["ben"].PressPause()
+		p.players["cleo"].Close()
+		p.after(30 * time.Second)
+		p.restart(5 * time.Second)
+		p.players["cleo"].Open(phone, true)
+		p.after(20 * time.Second)
+		p.wantTogether("a", time.Second, "ada")
+		p.wantPaused("ben")
+		p.wantStatus("ben", StatusPaused)
+		p.wantPaused("cleo")
+
+		p.players["ben"].PressPlay()
+		p.after(40 * time.Second)
+		p.wantTogether("a", time.Second, "ada", "ben")
 	})
 }
 

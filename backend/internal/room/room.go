@@ -296,6 +296,7 @@ func (r *Room) saveQueued(ctx context.Context, l *listener) {
 	}
 }
 
+// join gets no wish after a restart of the server.
 func (r *Room) join(ctx context.Context, person Person, player Player, queued []string, wish *request) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -303,7 +304,7 @@ func (r *Room) join(ctx context.Context, person Person, player Player, queued []
 	l := &listener{
 		person: person, room: r, player: player, log: r.log.With("listener", person.ID),
 		stop: stop, done: make(chan struct{}), wake: make(chan struct{}, 1),
-		status: StatusReady, request: wish, epoch: -1,
+		status: StatusReady, request: wish, unsure: wish == nil, epoch: -1,
 		upcoming: upcoming{queued: queued},
 		leads:    map[command]time.Duration{play: initialLead, seekTo: initialLead},
 	}

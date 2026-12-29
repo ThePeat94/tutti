@@ -105,6 +105,7 @@ type listener struct {
 	following   bool                      // Spotify plays because of us
 	confirmed   bool
 	eager       bool // the person asked for music, so it may replace their own
+	unsure      bool // whether the person still listens, so a paused app stays paused
 	away        bool
 	awaySince   time.Time
 	lostSince   time.Time
@@ -138,7 +139,7 @@ func (l *listener) run(ctx context.Context) {
 func (l *listener) step(ctx context.Context) time.Duration {
 	state, epoch, wish := l.room.observe(l)
 	if wish != nil {
-		l.away, l.eager, l.epoch = false, true, -1
+		l.away, l.eager, l.unsure, l.epoch = false, true, false, -1
 		l.attempts, l.corrections, l.failures = 0, 0, 0
 		l.lostSince, l.retryAt = time.Time{}, time.Time{}
 		if wish.deviceID != "" {
@@ -229,7 +230,7 @@ func (l *listener) rest(ctx context.Context) time.Duration {
 		}
 		l.following = false
 	}
-	l.epoch = -1
+	l.unsure, l.epoch = false, -1
 	if !l.away {
 		l.show(StatusReady, 0)
 	}
@@ -268,9 +269,15 @@ func (l *listener) takeOver(ctx context.Context, state State, epoch int) time.Du
 	if err != nil {
 		return l.fail(err)
 	}
-	if !l.eager && seen != nil && seen.Playing && !playsAny(seen, state.Queue) {
+	unsure := l.unsure
+	l.unsure = false
+	switch playing := seen != nil && seen.Playing; {
+	case l.eager:
+	case playing && !playsAny(seen, state.Queue):
 		// Pressing play must not replace what someone else is listening to.
 		return l.stepAway(StatusElsewhere)
+	case !playing && unsure:
+		return l.stepAway(StatusPaused)
 	}
 	if seen == nil || !l.upcoming.isCurrent(state.Queue[0]) || !plays(seen, state.Queue[0]) {
 		return l.start(ctx, state, epoch)
