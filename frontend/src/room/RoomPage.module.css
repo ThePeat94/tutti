@@ -1,0 +1,53 @@
+.room {
+  max-width: 68rem;
+  margin: 0 auto;
+  padding: 0 max(1.25rem, env(safe-area-inset-left)) 4rem;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 1rem 0;
+}
+
+.header button:last-child {
+  margin-right: -0.625rem;
+}
+
+.wordmark {
+  margin-right: auto;
+  font-family: var(--display);
+  font-size: 1.5rem;
+  font-weight: 800;
+  font-stretch: 125%;
+}
+
+.offline {
+  margin-bottom: 1rem;
+  color: var(--ink-soft);
+}
+
+.columns,
+.stage,
+.side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2rem;
+  align-content: start;
+  min-width: 0;
+}
+
+@media (width >= 52rem) {
+  .columns {
+    grid-template-columns: minmax(0, 24rem) minmax(0, 1fr);
+    gap: 4rem;
+    padding-top: 1rem;
+  }
+
+  .stage {
+    position: sticky;
+    top: 1.5rem;
+    align-self: start;
+  }
+}

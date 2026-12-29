@@ -1,0 +1,42 @@
+.listeners h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.discs {
+  --disc: 6.5rem;
+  margin: 1.25rem 0;
+}
+
+.listeners ul {
+  margin-top: 0.75rem;
+}
+
+.listeners li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.375rem 0;
+}
+
+.ink {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  border: 3px solid;
+  border-radius: 50%;
+}
+
+.name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status {
+  margin-left: auto;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
