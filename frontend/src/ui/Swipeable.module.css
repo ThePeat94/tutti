@@ -8,6 +8,15 @@
   touch-action: pan-y;
 }
 
+/* A long press would select the text instead. */
+@media (pointer: coarse) {
+  .front {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+
 .moving {
   background: var(--raised);
   transition: none;

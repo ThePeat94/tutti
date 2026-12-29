@@ -40,6 +40,7 @@ export function useReorder(ids: string[], onMove: (id: string, to: number) => vo
   const handle = (id: string) => ({
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
       if (event.button !== 0) return;
+      event.stopPropagation(); // the row would take it for a swipe
       const row = event.currentTarget.closest('li')?.getBoundingClientRect().height || 1;
       pointer.current = { start: event.clientY + window.scrollY, y: event.clientY, row };
       event.currentTarget.setPointerCapture(event.pointerId);

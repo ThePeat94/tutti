@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { listener, renderInRoom, song } from '../room/fixtures.tsx';
@@ -68,4 +68,32 @@ test('shuffles the own songs', async () => {
   await showMine();
   await userEvent.click(screen.getByRole('button', { name: 'Shuffle your songs' }));
   expect(shuffle).toHaveBeenCalledOnce();
+});
+
+test('dragging a song by its handle does not swipe it away', async () => {
+  const actions = {
+    move: vi.fn().mockResolvedValue(undefined),
+    remove: vi.fn().mockResolvedValue(undefined),
+  };
+  show(actions);
+  await showMine();
+  const handle = screen.getByRole('button', { name: /^Move Copper Sky/ });
+  vi.spyOn(handle.closest('li') as HTMLElement, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(0, 0, 300, 64),
+  );
+  const at = (clientX: number, clientY: number) => ({
+    pointerId: 1,
+    pointerType: 'touch',
+    isPrimary: true,
+    button: 0,
+    clientX,
+    clientY,
+  });
+  handle.setPointerCapture = () => {};
+  fireEvent.pointerDown(handle, at(300, 200));
+  fireEvent.pointerMove(handle, at(240, 210));
+  fireEvent.pointerMove(handle, at(180, 260));
+  fireEvent.pointerUp(handle, at(180, 260));
+  expect(actions.remove).not.toHaveBeenCalled();
+  expect(actions.move).toHaveBeenCalledWith('item-Copper Sky', 1);
 });
