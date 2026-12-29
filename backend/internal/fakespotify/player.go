@@ -4,6 +4,7 @@ package fakespotify
 
 import (
 	"context"
+	"net/http"
 	"slices"
 	"sync"
 	"time"
@@ -17,6 +18,7 @@ import (
 type Player struct {
 	Latency time.Duration
 	Lookup  func(uri string) spotify.Track
+	Refuses []string // commands that this app does not support
 
 	mu       sync.Mutex
 	device   *spotify.Device
@@ -107,6 +109,9 @@ func (p *Player) command(name, deviceID string, apply func(time.Time)) error {
 	}
 	if p.device == nil || (!p.active && deviceID != p.device.ID) {
 		return spotify.ErrNoDevice
+	}
+	if slices.Contains(p.Refuses, name) {
+		return &spotify.APIError{Status: http.StatusForbidden, Message: "Player command failed: Restriction violated"}
 	}
 	p.active = true
 	p.commands = append(p.commands, name)

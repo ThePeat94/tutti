@@ -316,6 +316,66 @@ func TestPlayWhilePlayingDoesNotInterruptTheOthers(t *testing.T) {
 	})
 }
 
+// An app that gets the list of songs again starts the current one over.
+func TestChangesDoNotLoadTheSongsAgain(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		change func(p *party)
+		song   string
+		want   []string
+	}{
+		{"seek", func(p *party) { p.must(p.room.Seek(p.ctx, p.itemID("a"), 2*time.Minute)) }, "a", []string{"seek"}},
+		{"skip", func(p *party) { p.must(p.room.Skip(p.ctx, p.itemID("a"))) }, "b", []string{"next"}},
+		{"play again", func(p *party) { p.play() }, "a", nil},
+		{"pause and play", func(p *party) {
+			p.must(p.room.Pause(p.ctx))
+			p.after(time.Minute)
+			p.play()
+		}, "a", []string{"pause", "resume"}},
+		{"seek during a pause", func(p *party) {
+			p.must(p.room.Pause(p.ctx))
+			p.after(time.Second)
+			p.must(p.room.Seek(p.ctx, p.itemID("a"), 2*time.Minute))
+			p.after(time.Second)
+			p.play()
+		}, "a", []string{"pause", "seek", "resume"}},
+		{"pause and play in Spotify", func(p *party) {
+			p.players["ada"].PressPause()
+			p.after(30 * time.Second)
+			p.players["ada"].PressPlay()
+		}, "a", []string{"seek"}},
+		{"own music and back", func(p *party) {
+			p.players["ada"].Choose(lookup("own"))
+			p.after(30 * time.Second)
+			p.players["ada"].Choose(lookup("a"))
+		}, "a", []string{"play"}},
+		{"skip in an app that refuses it", func(p *party) {
+			p.players["ada"].Refuses = []string{"next"}
+			p.must(p.room.Skip(p.ctx, p.itemID("a")))
+		}, "b", []string{"play"}},
+		{"skip after the queue has changed", func(p *party) {
+			p.must(p.room.Remove(p.ctx, p.itemID("b")))
+			p.must(p.room.Skip(p.ctx, p.itemID("a")))
+		}, "c", []string{"play"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			inBubble(t, []string{"ada"}, func(p *party) {
+				p.add("a", "b", "c")
+				p.play()
+				p.after(30 * time.Second)
+				p.players["ada"].Commands()
+				test.change(p)
+				p.after(20 * time.Second)
+				if commands := p.players["ada"].Commands(); !slices.Equal(commands, test.want) {
+					p.Errorf("commands = %v, want %v", commands, test.want)
+				}
+				p.wantTogether(test.song, time.Second, "ada")
+				p.wantStatus("ada", StatusInSync)
+			})
+		})
+	}
+}
+
 func TestTwoPeopleSkipOneSong(t *testing.T) {
 	inBubble(t, []string{"ada", "ben"}, func(p *party) {
 		p.add("a", "b", "c")

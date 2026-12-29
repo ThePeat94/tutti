@@ -278,7 +278,8 @@ func (r *Room) add(ctx context.Context, person Person, player Player, wish *requ
 	l := &listener{
 		person: person, room: r, player: player, log: r.log.With("listener", person.ID),
 		stop: stop, done: make(chan struct{}), wake: make(chan struct{}, 1),
-		status: StatusReady, request: wish, epoch: -1, lead: initialLead,
+		status: StatusReady, request: wish, epoch: -1,
+		leads: map[command]time.Duration{play: initialLead, seekTo: initialLead},
 	}
 	r.listeners = append(r.listeners, l)
 	r.notify()

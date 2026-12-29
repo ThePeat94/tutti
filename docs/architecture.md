@@ -45,8 +45,12 @@ and without a request. If the queue changes, Tutti waits for the end of the curr
 | No open app                              | Tries again every 10 seconds, for 10 minutes                                 |
 | Another song from the list               | Sends the current song again                                                 |
 
-**Commands are sent early.** Every app reacts at its own speed. After each start, the worker measures the difference and
-sends the next command that much earlier.
+**The list is only sent if there is no other way.** An app that loads a song starts it over before it jumps to the
+position. So a jump becomes a seek, a skip becomes "next song", and after a pause the app just resumes. If an app refuses
+one of these, it gets the list.
+
+**Commands are sent early.** Every app reacts at its own speed. After a start or a seek, the worker measures the
+difference and sends the next one that much earlier. The log shows every command and the difference that followed.
 
 The rules are in [`judge.go`](../backend/internal/room/judge.go), a function without side effects. The
 [scenario tests](../backend/internal/room/room_test.go) run whole evenings with simulated apps in virtual time, in
