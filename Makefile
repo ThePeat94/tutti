@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help env up down logs backup
+.PHONY: help env up down logs backup demo
 
 help: ## Show this overview
 	@awk -F ':.*## ' '/^##@/ { printf "\n%s\n", substr($$0, 5) } /^[a-z0-9-]+:.*## / { printf "  make %-9s %s\n", $$1, $$2 }' Makefile
@@ -24,3 +24,6 @@ logs: ## Follow the log
 backup: ## Save the database to backups/
 	@umask 077; mkdir -p backups; file="backups/tutti-$$(date +%Y-%m-%d-%H%M%S).dump"; \
 		docker compose exec -T db pg_dump -U tutti -Fc tutti > "$$file.part" && mv "$$file.part" "$$file" && echo "Saved $$file"
+
+demo: ## Try Tutti with a simulated Spotify: http://127.0.0.1:8080
+	docker compose -f compose.demo.yaml up --build

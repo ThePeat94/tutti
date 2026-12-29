@@ -1,0 +1,43 @@
+# Tutti with a simulated Spotify: no account, no settings.
+name: tutti-demo
+
+services:
+  spotify:
+    build:
+      context: .
+      target: fakespotify
+    environment:
+      LISTEN_ADDR: ":8090"
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8090:8090"
+
+  app:
+    build:
+      context: .
+      target: app
+    # Browser and server have to reach the simulated login at the same address.
+    network_mode: service:spotify
+    environment:
+      PUBLIC_URL: http://127.0.0.1:8080
+      SPOTIFY_ACCOUNTS_URL: http://127.0.0.1:8090
+      SPOTIFY_API_URL: http://127.0.0.1:8090/v1
+      SPOTIFY_CLIENT_ID: demo
+      SPOTIFY_CLIENT_SECRET: demo
+      APP_SECRET: only-for-the-demo-only-for-the-demo
+      DATABASE_URL: postgres://tutti:tutti@db:5432/tutti?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: tutti
+      POSTGRES_PASSWORD: tutti
+    tmpfs: /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tutti -d tutti"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
