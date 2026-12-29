@@ -244,6 +244,10 @@ func (l *listener) rest(ctx context.Context) time.Duration {
 		l.following = false
 	}
 	l.unsure, l.skipped, l.epoch = false, "", -1
+	l.lostSince = time.Time{}
+	if l.room.statusOf(l) == StatusNoDevice {
+		l.away = false // the app only has to be open when the music starts
+	}
 	if !l.away {
 		l.show(StatusReady, 0)
 	}

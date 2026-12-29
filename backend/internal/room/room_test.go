@@ -386,6 +386,26 @@ func TestReopenedAppContinues(t *testing.T) {
 	})
 }
 
+func TestAClosedAppHasTimeUntilTheMusicStartsAgain(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a", "b", "c", "d", "e", "f", "g", "h")
+		p.play()
+		p.after(30 * time.Second)
+		p.players["ben"].Close()
+		p.after(15 * time.Minute)
+		p.wantStatus("ben", StatusNoDevice)
+		p.must(p.room.Pause(p.ctx))
+		p.after(time.Second)
+		p.wantStatus("ben", StatusReady)
+
+		p.after(time.Hour)
+		p.players["ben"].Open(phone, true)
+		p.play()
+		p.after(20 * time.Second)
+		p.wantTogether("f", time.Second, "ada", "ben")
+	})
+}
+
 func TestTheOnlyDeviceIsUsedForThePersonWhoAsks(t *testing.T) {
 	inBubble(t, []string{"ada"}, func(p *party) {
 		p.players["ada"].Open(phone, false)
