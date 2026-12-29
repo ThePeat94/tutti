@@ -2,8 +2,9 @@ import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } fr
 
 type Drag = { id: string; from: number; to: number; offset: number };
 
-const edge = 110; // px from the edge of the screen where the page starts to scroll
-const speed = 9; // px per frame
+/** The page scrolls while someone drags a row to the edge of the screen, faster towards the end. */
+const edge = 110;
+const fastest = 18; // px per frame
 
 /** Lets people drag the rows of a list by a handle, or move them with the arrow keys. */
 export function useReorder(ids: string[], onMove: (id: string, to: number) => void) {
@@ -27,7 +28,9 @@ export function useReorder(ids: string[], onMove: (id: string, to: number) => vo
     if (!dragging) return;
     let frame = requestAnimationFrame(function scroll() {
       const { y } = pointer.current;
-      const step = y < edge ? -speed : y > window.innerHeight - edge * 1.5 ? speed : 0;
+      const bottom = window.innerHeight - edge * 1.5; // the player covers a part
+      const beyond = Math.min(0, y - edge) + Math.max(0, y - bottom);
+      const step = Math.max(-1, Math.min(1, beyond / edge)) * fastest;
       if (step) {
         window.scrollBy(0, step);
         latest.current();
