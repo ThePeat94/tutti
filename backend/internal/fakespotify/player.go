@@ -20,6 +20,7 @@ type Player struct {
 	Latency time.Duration
 	Lookup  func(uri string) spotify.Track
 	Refuses []string // commands that this app does not support
+	Missing []string // IDs of songs that are not available in the country
 
 	mu       sync.Mutex
 	device   *spotify.Device
@@ -83,9 +84,8 @@ func (p *Player) advance() {
 		p.between, p.queued = &p.queued[0], p.queued[1:]
 		return
 	}
-	if p.index++; p.index >= len(p.list) {
-		p.list, p.index = append(p.list, Autoplay), len(p.list)
-	}
+	p.index++
+	p.skipMissing()
 }
 
 func (p *Player) Devices(context.Context) ([]spotify.Device, error) {
@@ -105,7 +105,22 @@ func (p *Player) Play(_ context.Context, uris []string, position time.Duration, 
 		}
 		p.between = nil
 		p.index, p.playing, p.position, p.since = 0, true, position, now.Add(p.Latency)
+		if p.skipMissing() {
+			p.position = 0
+		}
 	})
+}
+
+// skipMissing goes on to the next song of the list that is available.
+func (p *Player) skipMissing() (skipped bool) {
+	for p.index < len(p.list) && slices.Contains(p.Missing, p.list[p.index].ID) {
+		p.index++
+		skipped = true
+	}
+	if p.index >= len(p.list) {
+		p.list, p.index = append(p.list, Autoplay), len(p.list)
+	}
+	return skipped
 }
 
 func (p *Player) Resume(context.Context) error {

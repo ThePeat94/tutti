@@ -240,6 +240,44 @@ func TestSlowAppsAreAlignedByStartingThemEarlier(t *testing.T) {
 	})
 }
 
+func TestASongThatIsMissingInACountry(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.players["ben"].Missing = []string{"b"}
+		p.add("a", "b", "c", "d")
+		p.play()
+		p.after(3*time.Minute + 30*time.Second)
+		p.wantTogether("b", time.Second, "ada")
+		p.wantStatus("ben", StatusUnplayable)
+		p.players["ben"].Commands()
+		p.after(2 * time.Minute)
+		if got := p.players["ben"].Commands(); len(got) > 0 {
+			t.Errorf("ben gets %v", got)
+		}
+
+		p.after(time.Minute)
+		p.wantTogether("c", time.Second, "ada", "ben")
+		p.wantStatus("ben", StatusInSync)
+	})
+}
+
+func TestTheLastSongIsMissingInACountry(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.players["ben"].Missing = []string{"b"}
+		p.add("a", "b")
+		p.play()
+		p.after(3*time.Minute + 40*time.Second)
+		if got := p.order(); got != "b" {
+			t.Errorf("queue = %s", got) // Spotify picks a song, which nobody has queued
+		}
+		p.wantPaused("ben")
+		p.wantStatus("ben", StatusUnplayable)
+
+		p.add("c")
+		p.after(3 * time.Minute)
+		p.wantTogether("c", time.Second, "ada", "ben")
+	})
+}
+
 func TestPausingInSpotifyOnlyAffectsOnePerson(t *testing.T) {
 	inBubble(t, []string{"ada", "ben"}, func(p *party) {
 		p.add("a", "b", "c")

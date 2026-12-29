@@ -67,6 +67,7 @@ const (
 	StatusNoDevice     Status = "no_device"
 	StatusPaused       Status = "paused"
 	StatusElsewhere    Status = "elsewhere"
+	StatusUnplayable   Status = "unplayable" // the app does not play this song
 	StatusUnreachable  Status = "unreachable"
 	StatusLoginExpired Status = "login_expired"
 	StatusNotAllowed   Status = "not_allowed"
@@ -113,6 +114,7 @@ type listener struct {
 	awaySince   time.Time
 	lostSince   time.Time
 	attempts    int
+	skipped     string // ID of the item that the app does not play
 	corrections int
 	failures    int
 	nextCheck   time.Time
@@ -143,7 +145,7 @@ func (l *listener) step(ctx context.Context) time.Duration {
 	state, epoch, wish := l.room.observe(l)
 	if wish != nil {
 		l.away, l.eager, l.unsure, l.epoch = false, true, false, -1
-		l.wishedAt = time.Now()
+		l.wishedAt, l.skipped = time.Now(), ""
 		l.attempts, l.corrections, l.failures = 0, 0, 0
 		l.lostSince, l.retryAt = time.Time{}, time.Time{}
 		if wish.deviceID != "" {
@@ -153,9 +155,15 @@ func (l *listener) step(ctx context.Context) time.Duration {
 	}
 
 	now := time.Now()
+	if l.skipped != "" && state.Playing && l.skipped != state.Queue[0].ID {
+		// The person may have stopped what the app has played meanwhile.
+		l.skipped, l.unsure, l.following = "", l.following, false
+	}
 	switch {
 	case !state.Playing:
 		return l.rest(ctx)
+	case l.skipped != "":
+		return untilSomething
 	case l.away:
 		return l.watchForReturn(ctx, state)
 	case now.Before(l.retryAt):
@@ -235,7 +243,7 @@ func (l *listener) rest(ctx context.Context) time.Duration {
 		}
 		l.following = false
 	}
-	l.unsure, l.epoch = false, -1
+	l.unsure, l.skipped, l.epoch = false, "", -1
 	if !l.away {
 		l.show(StatusReady, 0)
 	}
@@ -427,6 +435,15 @@ func (l *listener) lookAtQueue(ctx context.Context, state State) {
 	}
 }
 
+// comesNext asks the app whether a song is still to come. If not, the app does not
+// play it, and Spotify has picked another one.
+func (l *listener) comesNext(ctx context.Context, item Item) bool {
+	queue, err := l.player.Queue(ctx)
+	return err == nil && slices.ContainsFunc(queue.Next, func(track spotify.Track) bool {
+		return plays(&spotify.Playback{Track: track}, item)
+	})
+}
+
 func (l *listener) takeOverSongs(ctx context.Context, tracks []spotify.Track) bool {
 	added, err := l.room.addFromSpotify(ctx, l.person.ID, tracks)
 	if err != nil && !errors.Is(err, ErrQueueFull) {
@@ -489,13 +506,16 @@ func (l *listener) check(ctx context.Context, state State, epoch int) time.Durat
 	case wait:
 		l.nextCheck = time.Now().Add(boundaryRetry)
 	case queuedByUser, restart:
-		if result == queuedByUser && seen.Track.ID != "" && l.attempts == 0 {
+		if result == queuedByUser && seen.Track.ID != "" && l.attempts == 0 && l.comesNext(ctx, state.Queue[0]) {
 			l.takeOverSongs(ctx, []spotify.Track{seen.Track})
 		}
-		if l.attempts++; l.attempts > maxAttempts {
+		if l.attempts++; l.attempts <= maxAttempts {
+			return l.start(ctx, state, epoch)
+		}
+		if !seen.Playing {
 			return l.stepAway(StatusPaused)
 		}
-		return l.start(ctx, state, epoch)
+		return l.skip(ctx, state.Queue[0], seen)
 	case pausedByUser:
 		return l.stepAway(StatusPaused)
 	case playsOther:
@@ -504,6 +524,22 @@ func (l *listener) check(ctx context.Context, state State, epoch int) time.Durat
 		return l.lost()
 	}
 	return time.Until(l.nextCheck)
+}
+
+// skip waits for the next song, because the app plays another one each time. Some
+// songs are not available in every country. If the other one is from the room, it
+// goes on meanwhile: a phone would close an app that is silent for minutes.
+func (l *listener) skip(ctx context.Context, item Item, seen *spotify.Playback) time.Duration {
+	if !l.upcoming.knows(seen) {
+		if err := l.player.Pause(ctx); err != nil {
+			return l.fail(err)
+		}
+		l.following = false
+	}
+	l.skipped = item.ID
+	l.upcoming.forget()
+	l.show(StatusUnplayable, 0)
+	return untilSomething
 }
 
 // stepAway leaves the Spotify app alone until the person returns.
