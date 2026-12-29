@@ -1,0 +1,15 @@
+/* Without weight, so that every place can give it another size or shape. */
+:where(.cover, .missing) {
+  flex: none;
+  border-radius: 0.25rem;
+  background: var(--raised);
+  object-fit: cover;
+}
+
+:where(.missing) {
+  display: grid;
+  place-items: center;
+  width: var(--size);
+  aspect-ratio: 1;
+  color: var(--ink-soft);
+}

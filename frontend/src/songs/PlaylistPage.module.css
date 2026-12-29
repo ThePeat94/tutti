@@ -39,9 +39,6 @@
   height: auto;
   aspect-ratio: 1;
   border-radius: 0.5rem;
-  background: var(--raised);
-  color: var(--ink-soft);
-  object-fit: cover;
 }
 
 .liked {

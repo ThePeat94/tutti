@@ -1,10 +1,11 @@
-import { IconHeartFilled, IconMusic } from '@tabler/icons-react';
+import { IconHeartFilled } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api, likedSongs } from '../api.ts';
 import { countSongs } from '../room/format.ts';
 import { useCurrentRoom } from '../room/RoomContext.ts';
+import { Cover } from '../ui/Cover.tsx';
 import styles from './Library.module.css';
 import { PageHeader } from './PageHeader.tsx';
 
@@ -28,11 +29,7 @@ export function Library() {
         </Tile>
         {playlists?.map(({ id, name, tracks, imageUrl }) => (
           <Tile key={id} id={id} name={name} note={countSongs(tracks)}>
-            {imageUrl ? (
-              <img src={imageUrl} alt="" width={300} height={300} loading="lazy" />
-            ) : (
-              <IconMusic size={44} />
-            )}
+            <Cover url={imageUrl} size={300} lazy />
           </Tile>
         ))}
       </ul>

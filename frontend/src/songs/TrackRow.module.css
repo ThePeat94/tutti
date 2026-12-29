@@ -5,13 +5,6 @@
   height: 4rem;
 }
 
-.row img {
-  flex: none;
-  border-radius: 0.25rem;
-  background: var(--raised);
-  object-fit: cover;
-}
-
 .text {
   flex: 1;
   min-width: 0;

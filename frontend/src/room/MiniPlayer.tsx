@@ -1,6 +1,7 @@
 import { IconPlayerPauseFilled, IconPlayerPlayFilled } from '@tabler/icons-react';
 import { Link } from 'react-router';
 import { Button, IconButton } from '../ui/Button.tsx';
+import { Cover } from '../ui/Cover.tsx';
 import { useAttempt } from '../ui/notice.tsx';
 import { awayTitles } from './format.ts';
 import styles from './MiniPlayer.module.css';
@@ -19,7 +20,7 @@ export function MiniPlayer() {
   return (
     <section className={styles.player} aria-label="Now playing">
       <Link to={linkTo()} className={styles.song} aria-label={`Back to ${song.title}`}>
-        <img src={song.imageUrl} alt="" width={44} height={44} />
+        <Cover url={song.imageUrl} size={44} />
         <span className={styles.text}>
           <strong>{song.title}</strong>
           <span className={away ? styles.away : ''}>{away ?? song.artists}</span>

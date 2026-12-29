@@ -1,10 +1,4 @@
-import {
-  IconArrowsShuffle,
-  IconChevronLeft,
-  IconHeartFilled,
-  IconMusic,
-  IconPlus,
-} from '@tabler/icons-react';
+import { IconArrowsShuffle, IconChevronLeft, IconHeartFilled, IconPlus } from '@tabler/icons-react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
@@ -12,6 +6,7 @@ import { api, likedSongs } from '../api.ts';
 import { countSongs } from '../room/format.ts';
 import { useCurrentRoom } from '../room/RoomContext.ts';
 import { Button } from '../ui/Button.tsx';
+import { Cover } from '../ui/Cover.tsx';
 import { useAttempt, useNotice } from '../ui/notice.tsx';
 import { usePlaylists } from './Library.tsx';
 import styles from './PlaylistPage.module.css';
@@ -41,12 +36,8 @@ export function PlaylistPage() {
           <span className={`${styles.cover} ${styles.liked}`}>
             <IconHeartFilled size={48} />
           </span>
-        ) : playlist?.imageUrl ? (
-          <img className={styles.cover} src={playlist.imageUrl} alt="" width={300} height={300} />
         ) : (
-          <span className={styles.cover}>
-            <IconMusic size={48} />
-          </span>
+          <Cover className={styles.cover} url={playlist?.imageUrl ?? ''} size={300} />
         )}
         <div>
           <h1>{name}</h1>

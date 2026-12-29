@@ -30,12 +30,6 @@
   text-decoration: none;
 }
 
-.song img {
-  flex: none;
-  border-radius: 0.25rem;
-  object-fit: cover;
-}
-
 .text {
   display: grid;
   min-width: 0;

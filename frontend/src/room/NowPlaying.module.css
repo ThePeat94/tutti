@@ -10,7 +10,6 @@
   height: auto;
   aspect-ratio: 1;
   border-radius: 0.5rem;
-  object-fit: cover;
   box-shadow: 0 1rem 3rem rgb(0 0 0 / 0.35);
   animation: next 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
 }

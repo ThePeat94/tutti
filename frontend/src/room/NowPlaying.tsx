@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { Avatar } from '../ui/Avatar.tsx';
 import button from '../ui/Button.module.css';
 import { IconButton } from '../ui/Button.tsx';
+import { Cover } from '../ui/Cover.tsx';
 import { useAttempt, useNotice } from '../ui/notice.tsx';
 import { formatTime } from './format.ts';
 import styles from './NowPlaying.module.css';
@@ -40,13 +41,11 @@ export function NowPlaying() {
     });
   return (
     <section className={styles.nowPlaying} aria-label="Now playing">
-      <img
+      <Cover
         key={`cover ${song.itemId}`}
         className={styles.cover}
-        src={song.coverUrl || song.imageUrl}
-        alt=""
-        width={640}
-        height={640}
+        url={song.coverUrl || song.imageUrl}
+        size={640}
       />
       <div className={styles.title}>
         <div>
