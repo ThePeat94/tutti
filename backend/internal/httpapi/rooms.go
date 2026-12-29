@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math/rand/v2"
 	"net/http"
 	"slices"
 	"time"
@@ -15,9 +14,8 @@ import (
 )
 
 const (
-	heartbeat         = 20 * time.Second
-	maxTracksPerAdd   = 20
-	maxPlaylistTracks = 500
+	heartbeat       = 20 * time.Second
+	maxTracksPerAdd = 20
 )
 
 type roomHandler func(w http.ResponseWriter, r *http.Request, user store.User, current *room.Room)
@@ -191,12 +189,20 @@ func (s *server) rejoin(w http.ResponseWriter, r *http.Request, user store.User,
 	}
 }
 
+type songsBody struct {
+	TrackIDs   []string `json:"trackIds"`
+	PlaylistID string   `json:"playlistId"`
+	Shuffle    bool     `json:"shuffle"`
+	// StartID is the song of the playlist that comes first. Offset is the page
+	// where it was seen.
+	StartID string `json:"startId"`
+	Offset  int    `json:"offset"`
+	// Play replaces the current song instead of waiting for a turn.
+	Play bool `json:"play"`
+}
+
 func (s *server) addToQueue(w http.ResponseWriter, r *http.Request, user store.User, current *room.Room) {
-	body, ok := readJSON[struct {
-		TrackIDs   []string `json:"trackIds"`
-		PlaylistID string   `json:"playlistId"`
-		Shuffle    bool     `json:"shuffle"`
-	}](w, r)
+	body, ok := readJSON[songsBody](w, r)
 	if !ok {
 		return
 	}
@@ -204,23 +210,25 @@ func (s *server) addToQueue(w http.ResponseWriter, r *http.Request, user store.U
 		writeError(w, http.StatusBadRequest, "invalid_request", "Add either songs or one playlist.")
 		return
 	}
-	tracks, err := s.loadTracks(r.Context(), s.Accounts.Spotify(user.ID), body.TrackIDs, body.PlaylistID)
-	if err != nil && body.PlaylistID != "" {
-		s.failPlaylist(w, err)
-		return
-	}
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	if body.Shuffle {
-		rand.Shuffle(len(tracks), func(i, j int) { tracks[i], tracks[j] = tracks[j], tracks[i] })
-	}
-	source := room.Picked
+	session := s.Accounts.Spotify(user.ID)
+	source, load, fail := room.Picked, s.loadSongs, s.fail
 	if body.PlaylistID != "" {
-		source = room.FromPlaylist
+		source, load, fail = room.FromPlaylist, s.loadPlaylist, s.failPlaylist
 	}
-	added, err := current.Add(r.Context(), user.ID, tracks, source)
+	tracks, err := load(r.Context(), session, body)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if len(tracks) == 0 {
+		writeError(w, http.StatusConflict, "no_songs", "Spotify has no songs for other apps in this playlist.")
+		return
+	}
+	change := current.Add
+	if body.Play {
+		change = current.PlayNow
+	}
+	added, err := change(r.Context(), user.ID, tracks, source)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -228,23 +236,39 @@ func (s *server) addToQueue(w http.ResponseWriter, r *http.Request, user store.U
 	writeJSON(w, http.StatusOK, map[string]int{"added": added})
 }
 
-func (s *server) loadTracks(ctx context.Context, session *spotify.Session, ids []string, playlistID string) ([]spotify.Track, error) {
-	if playlistID != "" {
-		return session.PlaylistTracks(ctx, playlistID, maxPlaylistTracks)
+func (s *server) loadPlaylist(ctx context.Context, session *spotify.Session, body songsBody) ([]spotify.Track, error) {
+	if !body.Shuffle {
+		return session.PlaylistTracks(ctx, body.PlaylistID, max(0, body.Offset), body.StartID, room.MaxSongs)
 	}
-	tracks := make([]spotify.Track, len(ids))
-	for i, id := range ids {
-		if track, ok := s.seen.get(id); ok {
-			tracks[i] = track
-			continue
-		}
-		track, err := session.Track(ctx, id)
+	tracks, err := session.ShuffledTracks(ctx, body.PlaylistID)
+	if err != nil || body.StartID == "" {
+		return tracks, err
+	}
+	start, err := s.loadTrack(ctx, session, body.StartID)
+	others := slices.DeleteFunc(tracks, func(track spotify.Track) bool { return track.ID == body.StartID })
+	return append([]spotify.Track{start}, others...), err
+}
+
+func (s *server) loadSongs(ctx context.Context, session *spotify.Session, body songsBody) (tracks []spotify.Track, err error) {
+	for _, id := range body.TrackIDs {
+		track, err := s.loadTrack(ctx, session, id)
 		if err != nil {
 			return nil, err
 		}
-		tracks[i] = track
+		tracks = append(tracks, track)
 	}
 	return tracks, nil
+}
+
+func (s *server) loadTrack(ctx context.Context, session *spotify.Session, id string) (spotify.Track, error) {
+	if track, ok := s.seen.get(id); ok {
+		return track, nil
+	}
+	return session.Track(ctx, id)
+}
+
+func (s *server) jump(w http.ResponseWriter, r *http.Request, user store.User, current *room.Room) {
+	s.done(w, current.Jump(r.Context(), user.ID, r.PathValue("item")))
 }
 
 func (s *server) clearQueue(w http.ResponseWriter, r *http.Request, user store.User, current *room.Room) {

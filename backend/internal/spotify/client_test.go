@@ -4,10 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -181,9 +185,64 @@ func TestPlaylistTracksReadsAllPagesAndSkipsPodcasts(t *testing.T) {
 		}
 		_, _ = io.WriteString(w, `{"next":null,"items":[{"track":{"id":"3","uri":"spotify:track:3","type":"track","name":"Three","duration_ms":1000}}]}`)
 	})
-	tracks, err := session.PlaylistTracks(t.Context(), "mix", 100)
+	tracks, err := session.PlaylistTracks(t.Context(), "mix", 0, "", 100)
 	if err != nil || len(tracks) != 2 || tracks[0].Artists != "A, B" || tracks[1].Title != "Three" {
 		t.Errorf("tracks = %+v, %v", tracks, err)
+	}
+}
+
+// longPlaylist answers with pages of songs that are named after their place.
+func longPlaylist(t *testing.T, total int) (session *Session, requests *atomic.Int32) {
+	requests = &atomic.Int32{}
+	session, _ = serve(t, func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		items := []string{}
+		for place := offset; place < min(offset+pageSize, total); place++ {
+			items = append(items, fmt.Sprintf(`{"item":{"id":"%d","type":"track","duration_ms":1000}}`, place))
+		}
+		next := "null"
+		if offset+pageSize < total {
+			next = `"more"`
+		}
+		_, _ = fmt.Fprintf(w, `{"total":%d,"next":%s,"items":[%s]}`, total, next, strings.Join(items, ","))
+	})
+	return session, requests
+}
+
+func place(track Track) int {
+	place, _ := strconv.Atoi(track.ID)
+	return place
+}
+
+func TestPlaylistTracksBeginWithASong(t *testing.T) {
+	session, requests := longPlaylist(t, 400)
+	tracks, err := session.PlaylistTracks(t.Context(), "mix", 200, "230", 100)
+	if err != nil || len(tracks) != 100 || tracks[0].ID != "230" || tracks[99].ID != "329" {
+		t.Errorf("%d tracks from %+v, %v", len(tracks), tracks[:min(1, len(tracks))], err)
+	}
+	if got := requests.Load(); got != 3 {
+		t.Errorf("%d requests", got)
+	}
+}
+
+func TestShuffledTracksReachTheEndOfALongPlaylist(t *testing.T) {
+	session, _ := longPlaylist(t, 120)
+	tracks, err := session.ShuffledTracks(t.Context(), "mix")
+	seen := map[string]bool{}
+	for _, track := range tracks {
+		seen[track.ID] = true
+	}
+	inOrder := slices.IsSortedFunc(tracks, func(a, b Track) int { return place(a) - place(b) })
+	if err != nil || len(tracks) != 120 || len(seen) != 120 || inOrder {
+		t.Errorf("%d tracks, %d different ones, in order: %v, %v", len(tracks), len(seen), inOrder, err)
+	}
+
+	session, requests := longPlaylist(t, 5000)
+	tracks, err = session.ShuffledTracks(t.Context(), "mix")
+	beyond := slices.ContainsFunc(tracks, func(track Track) bool { return place(track) >= maxShuffledPages*pageSize })
+	if got := requests.Load(); err != nil || len(tracks) != maxShuffledPages*pageSize || got != maxShuffledPages || !beyond {
+		t.Errorf("%d tracks after %d requests, some from the end: %v, %v", len(tracks), got, beyond, err)
 	}
 }
 

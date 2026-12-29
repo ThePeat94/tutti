@@ -139,6 +139,41 @@ func TestPlaylistsCanBeShuffled(t *testing.T) {
 	}
 }
 
+func TestSongsAndPlaylistsStartAtOnce(t *testing.T) {
+	a := startApp(t)
+	ada := a.login("ada")
+	code := ada.send("POST", "/api/rooms", nil, http.StatusCreated)["code"].(string)
+	room := "/api/rooms/" + code
+	want := func(songs string) (queue []itemBody) {
+		t.Helper()
+		body := ada.waitFor(code, func(roomBody) bool { return true })
+		var ids []string
+		for _, item := range body.Queue {
+			ids = append(ids, strings.TrimPrefix(item.ID, "demo"))
+		}
+		if got := strings.Join(ids, " "); got != songs || !body.Playing {
+			t.Errorf("queue = %s, playing = %v, want %s", got, body.Playing, songs)
+		}
+		return body.Queue
+	}
+	ada.send("POST", room+"/queue", map[string]any{"trackIds": []string{"demo16"}, "play": true}, http.StatusOK)
+	want("16")
+	ada.send("POST", room+"/queue", map[string]any{"playlistId": "friday", "play": true}, http.StatusOK)
+	want("1 2 3 4 5 6 7 8")
+	ada.send("POST", room+"/queue", map[string]any{"playlistId": "friday", "startId": "demo6", "play": true}, http.StatusOK)
+	queue := want("6 7 8")
+	ada.send("POST", room+"/queue/"+queue[2].ItemID+"/play", nil, http.StatusNoContent)
+	want("8 7")
+	ada.send("POST", room+"/queue/"+queue[2].ItemID+"/play", nil, http.StatusConflict)
+
+	ada.send("POST", room+"/queue", map[string]any{"playlistId": "friday", "startId": "demo3", "shuffle": true, "play": true}, http.StatusOK)
+	queue = ada.waitFor(code, func(roomBody) bool { return true }).Queue
+	if len(queue) != 8 || queue[0].ID != "demo3" {
+		t.Errorf("%d songs begin with %s", len(queue), queue[0].ID)
+	}
+	ada.send("POST", room+"/queue", map[string]any{"playlistId": "unknown", "play": true}, http.StatusNotFound)
+}
+
 func TestUpdatesOnlyRepeatAChangedQueue(t *testing.T) {
 	ada := startApp(t).login("ada")
 	code := ada.send("POST", "/api/rooms", nil, http.StatusCreated)["code"].(string)

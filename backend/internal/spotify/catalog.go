@@ -2,10 +2,14 @@ package spotify
 
 import (
 	"context"
+	"errors"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -13,6 +17,8 @@ const (
 	searchLimit  = 10 // the maximum for apps in the Personal tier
 	pageSize     = 50 // the maximum of Spotify
 	maxPlaylists = 200
+
+	maxShuffledPages = 10
 
 	// LikedSongs is the ID of the playlist that Spotify calls "Liked Songs".
 	LikedSongs = "liked"
@@ -218,20 +224,53 @@ func (s *Session) PlaylistPage(ctx context.Context, id string, offset int) (Page
 	return page, nil
 }
 
-// PlaylistTracks returns up to limit songs.
-func (s *Session) PlaylistTracks(ctx context.Context, id string, limit int) ([]Track, error) {
-	var tracks []Track
-	for offset := 0; len(tracks) < limit; {
-		page, err := s.PlaylistPage(ctx, id, offset)
-		if err != nil {
+// PlaylistTracks returns up to limit songs from the page at offset on. They
+// begin with the song start, if it is on that page.
+func (s *Session) PlaylistTracks(ctx context.Context, id string, offset int, start string, limit int) ([]Track, error) {
+	page, err := s.PlaylistPage(ctx, id, offset)
+	if err != nil {
+		return nil, err
+	}
+	first := slices.IndexFunc(page.Tracks, func(track Track) bool { return track.ID == start })
+	tracks := page.Tracks[max(0, first):]
+	for page.Next > 0 && len(tracks) < limit {
+		if page, err = s.PlaylistPage(ctx, id, page.Next); err != nil {
 			return nil, err
 		}
 		tracks = append(tracks, page.Tracks...)
-		if offset = page.Next; offset == 0 {
-			break
-		}
 	}
 	return tracks[:min(len(tracks), limit)], nil
+}
+
+// ShuffledTracks returns the songs of a playlist in a random order. A long one
+// would take too many requests, so only some of its pages take part.
+func (s *Session) ShuffledTracks(ctx context.Context, id string) ([]Track, error) {
+	first, err := s.PlaylistPage(ctx, id, 0)
+	if err != nil {
+		return nil, err
+	}
+	var offsets []int
+	for offset := pageSize; offset < first.Total; offset += pageSize {
+		offsets = append(offsets, offset)
+	}
+	rand.Shuffle(len(offsets), func(i, j int) { offsets[i], offsets[j] = offsets[j], offsets[i] })
+	offsets = offsets[:min(len(offsets), maxShuffledPages-1)]
+
+	pages, failures := make([]Page, len(offsets)), make([]error, len(offsets))
+	var loading sync.WaitGroup
+	for i, offset := range offsets {
+		loading.Go(func() { pages[i], failures[i] = s.PlaylistPage(ctx, id, offset) })
+	}
+	loading.Wait()
+	if err := errors.Join(failures...); err != nil {
+		return nil, err
+	}
+	tracks := first.Tracks
+	for _, page := range pages {
+		tracks = append(tracks, page.Tracks...)
+	}
+	rand.Shuffle(len(tracks), func(i, j int) { tracks[i], tracks[j] = tracks[j], tracks[i] })
+	return tracks, nil
 }
 
 func pageQuery(offset int) url.Values {
