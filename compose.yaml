@@ -43,17 +43,26 @@ services:
   caddy:
     image: caddy:2-alpine
     profiles: [https]
-    environment:
-      PUBLIC_URL: ${PUBLIC_URL:-}
     ports:
       - "80:80"
       - "443:443"
       - "443:443/udp"
+    configs:
+      - source: caddy
+        target: /etc/caddy/Caddyfile
     volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy:/data
     depends_on: [app]
     restart: unless-stopped
+
+configs:
+  caddy:
+    content: |
+      ${PUBLIC_URL:-} {
+        encode zstd gzip
+        header Strict-Transport-Security max-age=31536000
+        reverse_proxy app:8080
+      }
 
 volumes:
   db:
