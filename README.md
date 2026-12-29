@@ -22,8 +22,8 @@ pictures are made up.
   not push out the others. "Up next" shows whose song comes when. Only you can move, shuffle or remove your songs.
 - **Tap to play, swipe to add.** Tap a song or a playlist, and it starts for everyone. Swipe a song to the right, and it
   waits for your turn instead.
-- **Keep using Spotify.** Songs that you add to the queue in your Spotify app move to your queue in Tutti. Whoever pauses
-  or plays something else drops out without disturbing the others, and rejoins with one tap.
+- **Keep using Spotify.** Skip, seek, queue a song or start a playlist in your Spotify app, and the whole room follows
+  within seconds. Only a pause is just for you, unless nobody else is listening.
 - **Stay together.** Tutti measures how fast each app reacts and sends commands earlier to slow ones. Everyone in the
   room can play, pause and skip.
 - **Close the page.** The server controls the music. The page is only a remote control, and phones can add it to the home

@@ -76,4 +76,5 @@ songs.
 | "Open Spotify to listen"                      | Open the Spotify app and press play once. Phones sign off some time after the music has stopped. |
 | Someone is off by several seconds in each song | Turn off **Crossfade** in their Spotify settings.                                                |
 | "Your Spotify login has expired"              | Spotify asks for a new login every six months. An update that needs more permissions does too.   |
+| "You have not listened for hours"             | Tutti stops looking at an app after three hours without music. Open the page or press **Rejoin**. |
 | "Spotify allows this server no more requests" | Spotify limits the requests of a developer account per day. Everything works again after a while. |
