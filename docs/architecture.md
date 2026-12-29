@@ -106,6 +106,11 @@ which listener. With five people per Spotify app, that is not worth it.
 **Everyone's songs take turns.** The room keeps one list, because that is what Spotify needs. The songs of one person in
 it are their own queue: adding, removing and moving only change what they play when it is their turn.
 
+**A tap plays at once, a swipe waits.** A song that someone taps replaces the current one for everyone, like a skip. The
+queue stays. A playlist goes on with its other songs, and it works like in Spotify: songs that someone picks one by one
+come before the rest of the playlist, and the next playlist takes its place. So nobody waits for 99 songs, and a long
+playlist never makes a queue too full for one more song.
+
 **The queue is one JSON column.** It is always read and written as a whole. A table with positions would add
 transactions and no benefit.
 

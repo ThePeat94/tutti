@@ -20,7 +20,8 @@ the left, and people in sync add up to white. Songs, artists and covers in the p
 
 - **Take turns.** Everyone has their own queue, and Tutti plays one song of each person in turn. So a long playlist does
   not push out the others. "Up next" shows whose song comes when. Only you can move, shuffle or remove your songs.
-- **Swipe to add.** Search, open your playlists and liked songs, and swipe what you want to hear to the right.
+- **Tap to play, swipe to add.** Tap a song or a playlist, and it starts for everyone. Swipe a song to the right, and it
+  waits for your turn instead.
 - **Keep using Spotify.** Songs that you add to the queue in your Spotify app move to your queue in Tutti. Whoever pauses
   or plays something else drops out without disturbing the others, and rejoins with one tap.
 - **Stay together.** Tutti measures how fast each app reacts and sends commands earlier to slow ones. Everyone in the
@@ -38,7 +39,7 @@ You need Docker. This starts Tutti with a simulated Spotify, so no account is ne
 make demo
 ```
 
-Open http://127.0.0.1:8080, log in as Ada, start a room and add a playlist. Then open the invitation in a private window
+Open http://127.0.0.1:8080, log in as Ada, start a room and play a playlist. Then open the invitation in a private window
 and log in as Ben. There is no sound, but both simulated apps play.
 
 ## Host it for your friends
