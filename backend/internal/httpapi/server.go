@@ -42,6 +42,9 @@ func NewHandler(deps Dependencies) http.Handler {
 	mux.HandleFunc("POST /api/auth/logout", s.logout)
 
 	mux.HandleFunc("GET /api/me", s.signedIn(s.me))
+	mux.HandleFunc("GET /api/search", s.signedIn(s.search))
+	mux.HandleFunc("GET /api/playlists", s.signedIn(s.playlists))
+	mux.HandleFunc("GET /api/devices", s.signedIn(s.devices))
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "This address does not exist.")
