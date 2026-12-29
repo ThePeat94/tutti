@@ -78,13 +78,20 @@ func judge(want expectation, seen *spotify.Playback) (verdict, time.Duration) {
 }
 
 // plays also recognizes the same recording under another ID, because Spotify
-// swaps in the version that is licensed in the country of the listener. Such a
-// version may have an addition like "- Remastered" in its title.
+// swaps in the version that is licensed in the country of the listener.
 func plays(seen *spotify.Playback, item Item) bool {
 	if seen.Track.URI == item.Track.URI || seen.LinkedTo == item.Track.URI {
 		return true
 	}
 	sameLength := (seen.Track.Duration - item.Track.Duration).Abs() < 2*time.Second
-	sameTitle := strings.HasPrefix(seen.Track.Title, item.Track.Title) || strings.HasPrefix(item.Track.Title, seen.Track.Title)
-	return sameLength && sameTitle && seen.Track.Title != "" && seen.Track.Artists == item.Track.Artists
+	return sameLength && sameTitle(seen.Track.Title, item.Track.Title) && seen.Track.Artists == item.Track.Artists
+}
+
+// sameTitle ignores additions like " - Remastered" and " (Mono)".
+func sameTitle(a, b string) bool {
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	addition, ok := strings.CutPrefix(b, a)
+	return ok && a != "" && (addition == "" || strings.HasPrefix(addition, " - ") || strings.HasPrefix(addition, " ("))
 }

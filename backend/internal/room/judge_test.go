@@ -70,4 +70,8 @@ func TestJudgeAcceptsTheVersionOfAnotherCountry(t *testing.T) {
 			t.Errorf("%s: %d", title, got)
 		}
 	}
+	sameSong.Title = a.Track.Title + "bsence" // a different song that only begins alike
+	if got, _ := judge(want, &spotify.Playback{Playing: true, Position: time.Minute, Track: sameSong}); got == inSync {
+		t.Error("two different songs count as the same one")
+	}
 }
