@@ -1,4 +1,4 @@
-import { IconArrowBarToUp, IconX } from '@tabler/icons-react';
+import { IconArrowBarToUp, IconArrowsShuffle, IconX } from '@tabler/icons-react';
 import { useState } from 'react';
 import type { Listener, QueueItem, RoomApi } from '../api.ts';
 import { Button, IconButton } from '../ui/Button.tsx';
@@ -23,6 +23,11 @@ export function Queue({ upcoming, listeners, myId, actions }: Props) {
           <Button look="quiet" aria-pressed={onlyMine} onClick={() => setOnlyMine(!onlyMine)}>
             Only mine
           </Button>
+        )}
+        {mine.length > 1 && (
+          <IconButton label="Shuffle your songs" onClick={() => attempt(actions.shuffle)}>
+            <IconArrowsShuffle size={22} />
+          </IconButton>
         )}
       </header>
       {onlyMine && mine.length === 0 && (

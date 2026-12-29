@@ -1,6 +1,8 @@
 package room
 
 import (
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -129,6 +131,33 @@ func TestEveryoneTakesTurns(t *testing.T) {
 	want("only the own songs move", "b1 c2 a4 b2 a2 b3 a3")
 	if s.MoveToTop("a", "b3") {
 		t.Error("a moved a song of b")
+	}
+}
+
+func TestShuffleOnlyMixesTheOwnSongs(t *testing.T) {
+	var s State
+	var numbers []string
+	for number := range 50 {
+		numbers = append(numbers, strconv.Itoa(number))
+	}
+	s.add("a", numbers...)
+	s.add("b", "1", "2", "3")
+	before := s.clone()
+	s.Shuffle("a")
+
+	if order(s) == order(before) {
+		t.Error("nothing was mixed")
+	}
+	if s.Queue[0].ID != before.Queue[0].ID {
+		t.Error("the current song was replaced")
+	}
+	for i, item := range before.Queue {
+		if item.AddedBy == "b" && s.Queue[i].ID != item.ID {
+			t.Errorf("song %d of b was moved", i)
+		}
+		if !slices.ContainsFunc(s.Queue, func(other Item) bool { return other.ID == item.ID }) {
+			t.Errorf("%s is missing", item.ID)
+		}
 	}
 }
 

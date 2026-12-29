@@ -40,7 +40,15 @@ test('only the own songs can be moved to the top', async () => {
   expect(moveToTop).toHaveBeenCalledWith('item-Intermission');
 });
 
+test('shuffles the own songs', async () => {
+  const shuffle = vi.fn().mockResolvedValue(undefined);
+  show(upcoming, { shuffle });
+  await userEvent.click(screen.getByRole('button', { name: 'Shuffle your songs' }));
+  expect(shuffle).toHaveBeenCalledOnce();
+});
+
 test('there is nothing to filter without other people', () => {
   show([song('Copper Sky')]);
   expect(screen.queryByRole('button', { name: 'Only mine' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Shuffle your songs' })).toBeNull();
 });

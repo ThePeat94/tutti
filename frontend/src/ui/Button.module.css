@@ -22,12 +22,13 @@
   background: transparent;
 }
 
-.quiet[aria-pressed="true"] {
-  border-color: var(--accent);
-}
-
 .quiet:hover {
   border-color: var(--ink-soft);
+}
+
+.quiet[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--line);
 }
 
 .icon {

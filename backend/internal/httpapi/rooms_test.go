@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -90,5 +91,40 @@ func TestQueueCanBeChanged(t *testing.T) {
 	ada.send("POST", room+"/skip", map[string]string{"itemId": queue[0].ItemID}, http.StatusNoContent)
 	if got := titles(); got != "demo3" {
 		t.Errorf("queue = %s", got)
+	}
+}
+
+func TestPlaylistsCanBeShuffled(t *testing.T) {
+	a := startApp(t)
+	ada := a.login("ada")
+	code := ada.send("POST", "/api/rooms", nil, http.StatusCreated)["code"].(string)
+	room := "/api/rooms/" + code
+	songs := func() (ids []string) {
+		for _, item := range ada.waitFor(code, func(roomBody) bool { return true }).Queue {
+			ids = append(ids, item.ID)
+		}
+		return ids
+	}
+	ada.send("POST", room+"/queue", map[string]any{"playlistId": "friday"}, http.StatusOK)
+	inOrder := songs()
+
+	// Eight songs may land in the same order by chance, but not again and again.
+	mixed := func(change func()) bool {
+		for range 5 {
+			before := songs()
+			change()
+			if after := songs(); !slices.Equal(after[len(after)-len(inOrder):], before[len(before)-len(inOrder):]) {
+				return true
+			}
+		}
+		return false
+	}
+	if !mixed(func() { ada.send("POST", room+"/queue/shuffle", nil, http.StatusNoContent) }) {
+		t.Error("the queue was not shuffled")
+	}
+	if !mixed(func() {
+		ada.send("POST", room+"/queue", map[string]any{"playlistId": "friday", "shuffle": true}, http.StatusOK)
+	}) {
+		t.Error("the playlist was not shuffled")
 	}
 }

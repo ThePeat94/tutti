@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"time"
 
@@ -183,6 +184,7 @@ func (s *server) addToQueue(w http.ResponseWriter, r *http.Request, user store.U
 	body, ok := readJSON[struct {
 		TrackIDs   []string `json:"trackIds"`
 		PlaylistID string   `json:"playlistId"`
+		Shuffle    bool     `json:"shuffle"`
 	}](w, r)
 	if !ok {
 		return
@@ -195,6 +197,9 @@ func (s *server) addToQueue(w http.ResponseWriter, r *http.Request, user store.U
 	if err != nil {
 		s.fail(w, err)
 		return
+	}
+	if body.Shuffle {
+		rand.Shuffle(len(tracks), func(i, j int) { tracks[i], tracks[j] = tracks[j], tracks[i] })
 	}
 	added, err := current.Add(r.Context(), user.ID, tracks)
 	if err != nil {
@@ -221,6 +226,10 @@ func (s *server) loadTracks(ctx context.Context, session *spotify.Session, ids [
 
 func (s *server) removeFromQueue(w http.ResponseWriter, r *http.Request, _ store.User, current *room.Room) {
 	s.done(w, current.Remove(r.Context(), r.PathValue("item")))
+}
+
+func (s *server) shuffle(w http.ResponseWriter, r *http.Request, user store.User, current *room.Room) {
+	s.done(w, current.Shuffle(r.Context(), user.ID))
 }
 
 func (s *server) moveToTop(w http.ResponseWriter, r *http.Request, user store.User, current *room.Room) {

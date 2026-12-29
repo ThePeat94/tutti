@@ -374,7 +374,7 @@ func (l *listener) check(ctx context.Context, state State, epoch int) time.Durat
 	switch result {
 	case inSync, seek:
 		if first {
-			l.log.Info("seen in Spotify", "after", l.last, "drift", drift.Round(time.Millisecond))
+			l.log.Info("seen in Spotify", "after", l.last, "drift", drift.Round(time.Millisecond), "device", seen.Device.Type)
 			if lead, learned := l.leads[l.last]; learned {
 				l.leads[l.last] = min(max(0, lead-drift/2), maxLead)
 			}

@@ -1,4 +1,4 @@
-import { IconCheck, IconPlaylist, IconPlus, IconSearch, IconX } from '@tabler/icons-react';
+import { IconArrowsShuffle, IconCheck, IconPlaylist, IconPlus, IconSearch, IconX } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { api, type Playlist, type RoomApi, type Track } from '../api.ts';
@@ -77,6 +77,7 @@ function AddButton({ track, actions }: { track: Track; actions: RoomApi }) {
 function Playlists({ actions }: { actions: RoomApi }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
+  const [shuffle, setShuffle] = useState(true);
   const attempt = useAttempt();
   const notify = useNotice();
   const { data: playlists, error } = useQuery({
@@ -92,7 +93,7 @@ function Playlists({ actions }: { actions: RoomApi }) {
   const add = (playlist: Playlist) => {
     dialog.current?.close();
     return attempt(async () => {
-      const { added } = await actions.addPlaylist(playlist.id);
+      const { added } = await actions.addPlaylist(playlist.id, shuffle);
       const count = added < playlist.tracks ? `${added} of ${playlist.tracks}` : added;
       notify(`Added ${count} ${playlist.tracks === 1 ? 'song' : 'songs'} from ${playlist.name}`);
     });
@@ -110,6 +111,11 @@ function Playlists({ actions }: { actions: RoomApi }) {
             <IconX size={22} />
           </IconButton>
         </header>
+        <label className={styles.shuffle}>
+          <input type="checkbox" checked={shuffle} onChange={(event) => setShuffle(event.target.checked)} />
+          <IconArrowsShuffle size={20} aria-hidden="true" />
+          Shuffle the songs
+        </label>
         {error && <p>{error.message}</p>}
         {playlists?.length === 0 && <p>You have no playlists in Spotify yet.</p>}
         <ul>

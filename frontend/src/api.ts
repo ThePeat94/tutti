@@ -90,7 +90,9 @@ export function roomApi(code: string) {
     seek: (itemId: string, positionMs: number) => post('/seek', { itemId, positionMs }),
     rejoin: (deviceId = '') => post('/rejoin', { deviceId }),
     addTrack: (id: string) => post<{ added: number }>('/queue', { trackIds: [id] }),
-    addPlaylist: (playlistId: string) => post<{ added: number }>('/queue', { playlistId }),
+    addPlaylist: (playlistId: string, shuffle: boolean) =>
+      post<{ added: number }>('/queue', { playlistId, shuffle }),
+    shuffle: () => post('/queue/shuffle'),
     moveToTop: (itemId: string) => post(`/queue/${itemId}/top`),
     remove: (itemId: string) => request<void>('DELETE', `/rooms/${code}/queue/${itemId}`),
   };

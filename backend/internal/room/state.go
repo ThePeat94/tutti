@@ -3,6 +3,7 @@
 package room
 
 import (
+	"math/rand/v2"
 	"slices"
 	"time"
 
@@ -199,6 +200,14 @@ func (s *State) MoveToTop(person, id string) (found bool) {
 		return slices.Insert(slices.Delete(own, index, index+1), 0, item)
 	})
 	return found
+}
+
+// Shuffle mixes the upcoming songs of one person.
+func (s *State) Shuffle(person string) {
+	s.rearrange(person, func(own []Item) []Item {
+		rand.Shuffle(len(own), func(i, j int) { own[i], own[j] = own[j], own[i] })
+		return own
+	})
 }
 
 func (s State) clone() State {

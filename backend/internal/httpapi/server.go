@@ -57,6 +57,7 @@ func NewHandler(deps Dependencies) http.Handler {
 	mux.HandleFunc("POST /api/rooms/{code}/seek", s.inRoom(s.seek))
 	mux.HandleFunc("POST /api/rooms/{code}/rejoin", s.inRoom(s.rejoin))
 	mux.HandleFunc("POST /api/rooms/{code}/queue", s.inRoom(s.addToQueue))
+	mux.HandleFunc("POST /api/rooms/{code}/queue/shuffle", s.inRoom(s.shuffle))
 	mux.HandleFunc("DELETE /api/rooms/{code}/queue/{item}", s.inRoom(s.removeFromQueue))
 	mux.HandleFunc("POST /api/rooms/{code}/queue/{item}/top", s.inRoom(s.moveToTop))
 

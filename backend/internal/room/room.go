@@ -146,6 +146,13 @@ func (r *Room) MoveToTop(ctx context.Context, personID, itemID string) error {
 	return r.changeUpcoming(ctx, func(s *State) bool { return s.MoveToTop(personID, itemID) })
 }
 
+func (r *Room) Shuffle(ctx context.Context, personID string) error {
+	return r.change(ctx, func(s *State, _ time.Time) error {
+		s.Shuffle(personID)
+		return nil
+	})
+}
+
 func (r *Room) changeUpcoming(ctx context.Context, apply func(*State) (found bool)) error {
 	return r.change(ctx, func(s *State, _ time.Time) error {
 		if !apply(s) {
