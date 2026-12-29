@@ -40,8 +40,8 @@ func TestRefreshTokensAreEncrypted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.RefreshToken(ctx, user.ID); err == nil {
-		t.Error("another APP_SECRET could read the token")
+	if _, err := s.RefreshToken(ctx, user.ID); !errors.Is(err, ErrUnreadableToken) {
+		t.Errorf("with another APP_SECRET: %v", err)
 	}
 }
 

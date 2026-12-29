@@ -16,7 +16,10 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-var ErrNotFound = errors.New("not found")
+var (
+	ErrNotFound        = errors.New("not found")
+	ErrUnreadableToken = errors.New("the stored token does not match APP_SECRET")
+)
 
 type Store struct {
 	pool   *pgxpool.Pool

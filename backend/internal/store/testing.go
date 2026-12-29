@@ -15,6 +15,28 @@ import (
 // TEST_DATABASE_URL.
 func OpenTest(t *testing.T) *Store {
 	t.Helper()
+	return open(t, createTestDatabase(t), "secret")
+}
+
+// OpenTestWithSecrets opens the same database twice, as after a change of APP_SECRET.
+func OpenTestWithSecrets(t *testing.T, before, after string) (*Store, *Store) {
+	t.Helper()
+	databaseURL := createTestDatabase(t)
+	return open(t, databaseURL, before), open(t, databaseURL, after)
+}
+
+func open(t *testing.T, databaseURL, secret string) *Store {
+	t.Helper()
+	store, err := Open(context.Background(), databaseURL, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.Close)
+	return store
+}
+
+func createTestDatabase(t *testing.T) string {
+	t.Helper()
 	serverURL := os.Getenv("TEST_DATABASE_URL")
 	if serverURL == "" {
 		t.Skip("TEST_DATABASE_URL is not set")
@@ -38,10 +60,5 @@ func OpenTest(t *testing.T) *Store {
 		t.Fatal(err)
 	}
 	testURL.Path = "/" + name
-	store, err := Open(ctx, testURL.String(), strings.Repeat("secret", 6))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(store.Close)
-	return store
+	return testURL.String()
 }

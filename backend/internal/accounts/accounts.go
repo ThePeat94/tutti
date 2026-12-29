@@ -79,6 +79,9 @@ func (t *tokens) AccessToken(ctx context.Context, renew bool) (string, error) {
 	}
 
 	refreshToken, err := t.accounts.store.RefreshToken(ctx, t.userID)
+	if errors.Is(err, store.ErrUnreadableToken) {
+		return "", spotify.ErrLoginExpired // a new login replaces the token
+	}
 	if err != nil {
 		return "", err
 	}

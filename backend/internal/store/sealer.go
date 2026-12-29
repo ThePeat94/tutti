@@ -5,7 +5,6 @@ import (
 	"crypto/cipher"
 	"crypto/hkdf"
 	"crypto/sha256"
-	"errors"
 )
 
 // sealer encrypts refresh tokens, so that a database backup alone does not
@@ -35,7 +34,7 @@ func (s *sealer) seal(plain, owner string) []byte {
 func (s *sealer) open(sealed []byte, owner string) (string, error) {
 	plain, err := s.aead.Open(nil, nil, sealed, []byte(owner))
 	if err != nil {
-		return "", errors.New("stored token does not match APP_SECRET")
+		return "", ErrUnreadableToken
 	}
 	return string(plain), nil
 }
