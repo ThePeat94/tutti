@@ -103,6 +103,7 @@ type listener struct {
 	last        command
 	leads       map[command]time.Duration // how much earlier commands have to be sent
 	ahead       time.Duration             // how far the app was ahead of the room when last seen
+	ends        time.Time                 // the song in the app, if it is not ahead
 	following   bool                      // Spotify plays because of us
 	confirmed   bool
 	eager       bool // the person asked for music and has not got it yet
@@ -163,6 +164,7 @@ func (l *listener) step(ctx context.Context) time.Duration {
 		l.attempts = 0
 		return l.follow(ctx, state, epoch)
 	}
+	l.ends = now.Add(state.Remaining(now))
 
 	if current := state.Queue[0]; !l.upcoming.isCurrent(current) {
 		if !l.upcoming.isNext(current) {
@@ -255,7 +257,8 @@ func (l *listener) follow(ctx context.Context, state State, epoch int) time.Dura
 	switch {
 	case l.upcoming.isCurrent(current):
 		err = l.seek(ctx, state)
-	case l.upcoming.isNext(current) && state.clock(now) < startTolerance:
+	case l.upcoming.isNext(current) && state.clock(now) < startTolerance && l.ends.Sub(now)-l.ahead > almostOver:
+		// Any later, and the app might be in the next song already.
 		if err = l.player.Next(ctx); err == nil {
 			l.advance(ctx, current)
 			l.sent(next, 0)
@@ -308,7 +311,7 @@ func (l *listener) settle(ctx context.Context, state State, epoch int, err error
 	case err != nil:
 		return l.fail(err)
 	}
-	l.epoch = epoch
+	l.epoch, l.ends = epoch, time.Now().Add(state.Remaining(time.Now()))
 	l.following, l.confirmed, l.eager = true, false, false
 	l.corrections, l.failures, l.lostSince = 0, 0, time.Time{}
 	l.nextCheck = time.Now().Add(settleTime)

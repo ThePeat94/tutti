@@ -632,6 +632,21 @@ func TestTwoPeopleSkipOneSong(t *testing.T) {
 	})
 }
 
+func TestSkippingAtTheEndSkipsOneSong(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a", "b", "c", "d")
+		p.play()
+		p.after(30 * time.Second)
+		p.players["ben"].Jump(1500 * time.Millisecond) // ahead of the room
+		for p.room.Snapshot().Position < 179*time.Second {
+			p.after(100 * time.Millisecond)
+		}
+		p.must(p.room.Skip(p.ctx, p.itemID("a")))
+		p.wantHeard("b", time.Minute, "ada", "ben")
+		p.wantTogether("b", time.Second, "ada", "ben")
+	})
+}
+
 func TestMusicStopsAtTheEndOfTheQueue(t *testing.T) {
 	inBubble(t, []string{"ada", "ben"}, func(p *party) {
 		p.add("a")
