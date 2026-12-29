@@ -60,7 +60,7 @@ func judge(want expectation, seen *spotify.Playback) (verdict, time.Duration) {
 	}
 	drift := seen.Position - want.position
 	if plays(seen, want.item) {
-		if drift.Abs() > want.tolerance {
+		if drift.Abs() > want.tolerance && want.remaining > almostOver {
 			return seek, drift
 		}
 		return inSync, drift

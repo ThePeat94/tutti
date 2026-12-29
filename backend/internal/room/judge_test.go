@@ -35,6 +35,7 @@ func TestJudge(t *testing.T) {
 		{"command had no effect", func(e *expectation) { e.confirmed = false }, paused, restart},
 		{"short gap between two songs", func(e *expectation) { e.remaining = 2 * time.Second }, paused, wait},
 		{"skipped in Spotify", nil, plays(b, time.Second), restart},
+		{"far off, but the song is almost over", func(e *expectation) { e.remaining = time.Second }, plays(a, -5*time.Second), inSync},
 		{"already in the next song", func(e *expectation) { e.remaining = time.Second }, plays(b, 0), wait},
 		{"own music", nil, plays(other, 10*time.Second), playsOther},
 		{"queued in Spotify and next", func(e *expectation) { e.position = 3 * time.Second }, plays(other, 2*time.Second), queuedByUser},
