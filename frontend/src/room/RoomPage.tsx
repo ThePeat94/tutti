@@ -53,7 +53,10 @@ function OpenRoom({ room, me, connected }: { room: LiveRoom; me: Me; connected: 
       <Route path="library" element={<Library />} />
       <Route path="library/:playlistId" element={<PlaylistPage />} />
       <Route path="queue" element={<QueuePage />} />
-      <Route path="*" element={wide ? <Navigate to={value.linkTo('queue')} replace /> : <Stage />} />
+      <Route
+        path="*"
+        element={wide ? <Navigate to={value.linkTo(song ? 'queue' : 'library')} replace /> : <Stage />}
+      />
     </Routes>
   );
   return (

@@ -1,11 +1,12 @@
-import { IconArrowsShuffle, IconPlayerSkipForwardFilled } from '@tabler/icons-react';
+import { IconArrowsShuffle, IconPlayerSkipForwardFilled, IconSearch } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { Playlists } from '../songs/Library.tsx';
 import { Avatar } from '../ui/Avatar.tsx';
-import button from '../ui/Button.module.css';
 import { IconButton } from '../ui/Button.tsx';
 import { Cover } from '../ui/Cover.tsx';
 import { useAttempt, useNotice } from '../ui/notice.tsx';
+import { useWide } from '../ui/useWide.ts';
 import { formatTime } from './format.ts';
 import styles from './NowPlaying.module.css';
 import { PlayButton } from './PlayButton.tsx';
@@ -13,25 +14,12 @@ import { useCurrentRoom } from './RoomContext.ts';
 import { positionOf, useNow } from './useRoom.ts';
 
 export function NowPlaying() {
-  const { room, actions, people, mine, linkTo } = useCurrentRoom();
+  const { room, actions, people, mine } = useCurrentRoom();
   const attempt = useAttempt();
   const notify = useNotice();
   const song = room.queue[0];
   if (!song) {
-    return (
-      <section className={styles.empty}>
-        <h1>What do you want to hear?</h1>
-        <p>Add songs, then press play. It starts for everyone, and you take turns.</p>
-        <div className={styles.choices}>
-          <Link className={`${button.button} ${button.primary}`} to={linkTo('search')}>
-            Search for songs
-          </Link>
-          <Link className={`${button.button} ${button.quiet}`} to={linkTo('library')}>
-            Open your playlists
-          </Link>
-        </div>
-      </section>
-    );
+    return <Beginning />;
   }
   const adder = people.find(({ id }) => id === song.addedBy);
   const shuffle = () =>
@@ -72,6 +60,27 @@ export function NowPlaying() {
           <IconPlayerSkipForwardFilled size={28} />
         </IconButton>
       </div>
+    </section>
+  );
+}
+
+/** A room without music offers some right away. */
+function Beginning() {
+  const { linkTo } = useCurrentRoom();
+  const wide = useWide();
+  return (
+    <section className={styles.empty}>
+      <h1>What do you want to hear?</h1>
+      <p>Choose a song or a playlist. It starts for everyone in the room.</p>
+      {!wide && (
+        <>
+          <Link className={styles.search} to={linkTo('search')}>
+            <IconSearch size={22} aria-hidden="true" />
+            Search for songs
+          </Link>
+          <Playlists limit={6} />
+        </>
+      )}
     </section>
   );
 }
