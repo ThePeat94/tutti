@@ -67,7 +67,8 @@ known list is new and moves to that person's queue in the room.
 Spotify offers no way to remove a song from its queue, so it stays there and wants to be played next. Tutti prevents that
 by sending the list again just before the current song ends. If the queued song is the next one in the room anyway, the
 app may simply go on. Tutti remembers in the database which songs it has already taken over, so nobody's song appears
-twice.
+twice. If it cannot find its own list in the queue, for example behind 30 other songs, it takes over nothing and sends the
+list again before every change.
 
 Spotify does not document how its queue behaves. The simulation contains our assumptions: queued songs survive a new list
 and play before it. A [test with random evenings](../backend/internal/room/evening_test.go) lets five people pause, skip,

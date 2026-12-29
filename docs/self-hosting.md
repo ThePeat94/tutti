@@ -49,6 +49,9 @@ Caddy starts next to Tutti and gets a certificate by itself. The ports 80 and 44
 
 If port 8080 is taken, set `PORT` in `.env`.
 
+On a phone, open Tutti in the browser and choose **Add to Home Screen**. Then it starts without the bars of the browser and
+has more space.
+
 ## Update, back up, restore
 
 | Task    | Command                                                                                                     |
