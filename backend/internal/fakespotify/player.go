@@ -234,9 +234,14 @@ func (p *Player) PressNext() {
 	})
 }
 
-// AddToQueue is what "Add to queue" in the menu of a song does.
+// AddToQueue is what "Add to queue" in the menu of a song does. Spotify does not
+// offer it for songs that are missing in the country.
 func (p *Player) AddToQueue(track spotify.Track) {
-	p.change(func(time.Time) { p.queued = append(p.queued, track) })
+	p.change(func(time.Time) {
+		if !slices.Contains(p.missing, track.ID) {
+			p.queued = append(p.queued, track)
+		}
+	})
 }
 
 func (p *Player) Choose(track spotify.Track) {
