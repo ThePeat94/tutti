@@ -10,8 +10,12 @@ import (
 )
 
 const (
-	searchLimit   = 10 // the maximum for apps in the Personal tier
-	playlistLimit = 50
+	searchLimit  = 10 // the maximum for apps in the Personal tier
+	pageSize     = 50 // the maximum of Spotify
+	maxPlaylists = 200
+
+	// LikedSongs is the ID of the playlist that Spotify calls "Liked Songs".
+	LikedSongs = "liked"
 )
 
 type Track struct {
@@ -20,6 +24,7 @@ type Track struct {
 	Title    string        `json:"title"`
 	Artists  string        `json:"artists"`
 	ImageURL string        `json:"imageUrl"`
+	CoverURL string        `json:"coverUrl"` // the same picture in full size
 	Duration time.Duration `json:"duration"`
 }
 
@@ -70,6 +75,7 @@ func (t trackBody) track() Track {
 		Title:    t.Name,
 		Artists:  strings.Join(artists, ", "),
 		ImageURL: coverURL(t.Album.Images),
+		CoverURL: largestURL(t.Album.Images),
 		Duration: time.Duration(t.DurationMs) * time.Millisecond,
 	}
 }
@@ -85,10 +91,15 @@ func coverURL(images []image) string {
 			return candidate.URL
 		}
 	}
-	if len(images) > 0 {
-		return images[0].URL
+	return largestURL(images)
+}
+
+// largestURL relies on Spotify, which lists the widest picture first.
+func largestURL(images []image) string {
+	if len(images) == 0 {
+		return ""
 	}
-	return ""
+	return images[0].URL
 }
 
 func (s *Session) Me(ctx context.Context) (Profile, error) {
@@ -136,60 +147,93 @@ func (s *Session) Playlists(ctx context.Context) ([]Playlist, error) {
 	type count struct {
 		Total int `json:"total"`
 	}
-	var body struct {
-		Items []*struct {
-			ID     string  `json:"id"`
-			Name   string  `json:"name"`
-			Images []image `json:"images"`
-			Items  count   `json:"items"`
-			Tracks count   `json:"tracks"` // the name before February 2026
-		} `json:"items"`
-	}
-	query := url.Values{"limit": {strconv.Itoa(playlistLimit)}}
-	if err := s.call(ctx, http.MethodGet, "/me/playlists", query, nil, &body); err != nil {
-		return nil, err
-	}
-	playlists := make([]Playlist, 0, len(body.Items))
-	for _, item := range body.Items {
-		if item != nil {
-			playlists = append(playlists, Playlist{
-				ID:       item.ID,
-				Name:     item.Name,
-				ImageURL: coverURL(item.Images),
-				Tracks:   max(item.Items.Total, item.Tracks.Total),
-			})
-		}
-	}
-	return playlists, nil
-}
-
-// PlaylistTracks returns up to limit songs and leaves out podcasts and local files.
-func (s *Session) PlaylistTracks(ctx context.Context, id string, limit int) ([]Track, error) {
-	var tracks []Track
-	for offset := 0; len(tracks) < limit; offset += playlistLimit {
+	playlists := []Playlist{}
+	for offset := 0; offset < maxPlaylists; offset += pageSize {
 		var page struct {
-			Items []struct {
-				Item  *trackBody `json:"item"`
-				Track *trackBody `json:"track"` // the name before February 2026
+			Items []*struct {
+				ID     string  `json:"id"`
+				Name   string  `json:"name"`
+				Images []image `json:"images"`
+				Items  count   `json:"items"`
+				Tracks count   `json:"tracks"` // the name before February 2026
 			} `json:"items"`
 			Next string `json:"next"`
 		}
-		query := url.Values{"limit": {strconv.Itoa(playlistLimit)}, "offset": {strconv.Itoa(offset)}}
-		if err := s.call(ctx, http.MethodGet, "/playlists/"+url.PathEscape(id)+"/items", query, nil, &page); err != nil {
+		if err := s.call(ctx, http.MethodGet, "/me/playlists", pageQuery(offset), nil, &page); err != nil {
 			return nil, err
 		}
-		for _, entry := range page.Items {
-			item := entry.Item
-			if item == nil {
-				item = entry.Track
-			}
-			if item != nil && item.playable() {
-				tracks = append(tracks, item.track())
+		for _, item := range page.Items {
+			if item != nil {
+				playlists = append(playlists, Playlist{
+					ID:       item.ID,
+					Name:     item.Name,
+					ImageURL: coverURL(item.Images),
+					Tracks:   max(item.Items.Total, item.Tracks.Total),
+				})
 			}
 		}
 		if page.Next == "" {
 			break
 		}
 	}
+	return playlists, nil
+}
+
+// Page is a part of a playlist without podcasts and local files.
+type Page struct {
+	Tracks []Track
+	Total  int
+	Next   int // offset of the next page, 0 at the end
+}
+
+func (s *Session) PlaylistPage(ctx context.Context, id string, offset int) (Page, error) {
+	path := "/playlists/" + url.PathEscape(id) + "/items"
+	if id == LikedSongs {
+		path = "/me/tracks"
+	}
+	var body struct {
+		Items []struct {
+			Item  *trackBody `json:"item"`
+			Track *trackBody `json:"track"` // in liked songs, and in playlists before February 2026
+		} `json:"items"`
+		Total int    `json:"total"`
+		Next  string `json:"next"`
+	}
+	if err := s.call(ctx, http.MethodGet, path, pageQuery(offset), nil, &body); err != nil {
+		return Page{}, err
+	}
+	page := Page{Tracks: []Track{}, Total: body.Total}
+	for _, entry := range body.Items {
+		item := entry.Item
+		if item == nil {
+			item = entry.Track
+		}
+		if item != nil && item.playable() {
+			page.Tracks = append(page.Tracks, item.track())
+		}
+	}
+	if body.Next != "" {
+		page.Next = offset + pageSize
+	}
+	return page, nil
+}
+
+// PlaylistTracks returns up to limit songs.
+func (s *Session) PlaylistTracks(ctx context.Context, id string, limit int) ([]Track, error) {
+	var tracks []Track
+	for offset := 0; len(tracks) < limit; {
+		page, err := s.PlaylistPage(ctx, id, offset)
+		if err != nil {
+			return nil, err
+		}
+		tracks = append(tracks, page.Tracks...)
+		if offset = page.Next; offset == 0 {
+			break
+		}
+	}
 	return tracks[:min(len(tracks), limit)], nil
+}
+
+func pageQuery(offset int) url.Values {
+	return url.Values{"limit": {strconv.Itoa(pageSize)}, "offset": {strconv.Itoa(offset)}}
 }

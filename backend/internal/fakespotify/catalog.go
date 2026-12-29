@@ -47,7 +47,7 @@ func makeCatalog(rows [][3]string) []spotify.Track {
 		seconds, _ := strconv.Atoi(row[2])
 		tracks[i] = spotify.Track{
 			ID: id, URI: "spotify:track:" + id, Title: row[0], Artists: row[1],
-			ImageURL: cover(row[0]), Duration: time.Duration(seconds) * time.Second,
+			ImageURL: cover(row[0]), CoverURL: cover(row[0]), Duration: time.Duration(seconds) * time.Second,
 		}
 	}
 	return tracks

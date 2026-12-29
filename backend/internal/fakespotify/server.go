@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ThePeat94/spotify-sync/internal/spotify"
@@ -31,12 +32,17 @@ var people = []person{
 
 // Server offers the part of the Spotify Web API that Tutti uses.
 type Server struct {
+	Scopes string // what a login allows, everything that was asked for if empty
+
 	players map[string]*Player
 	mux     *http.ServeMux
+
+	mu       sync.Mutex
+	requests map[string]int
 }
 
 func NewServer() *Server {
-	s := &Server{players: map[string]*Player{}, mux: http.NewServeMux()}
+	s := &Server{players: map[string]*Player{}, mux: http.NewServeMux(), requests: map[string]int{}}
 	for _, person := range people {
 		player := &Player{Latency: person.Latency, Lookup: findTrack}
 		player.Open(person.Device, true)
@@ -49,6 +55,7 @@ func NewServer() *Server {
 	s.mux.HandleFunc("GET /v1/search", s.user(s.search))
 	s.mux.HandleFunc("GET /v1/tracks/{id}", s.user(s.track))
 	s.mux.HandleFunc("GET /v1/me/playlists", s.user(s.playlists))
+	s.mux.HandleFunc("GET /v1/me/tracks", s.user(s.savedTracks))
 	s.mux.HandleFunc("GET /v1/playlists/{id}/items", s.user(s.playlistItems))
 	s.mux.HandleFunc("GET /v1/me/player", s.user(s.playback))
 	s.mux.HandleFunc("GET /v1/me/player/queue", s.user(s.queue))
@@ -65,7 +72,19 @@ func NewServer() *Server {
 	return s
 }
 
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	s.requests[r.URL.Path]++
+	s.mu.Unlock()
+	s.mux.ServeHTTP(w, r)
+}
+
+// Requests counts the requests to a path.
+func (s *Server) Requests(path string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.requests[path]
+}
 
 var loginPage = template.Must(template.New("login").Parse(`<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
@@ -80,14 +99,18 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 	type choice struct{ Name, URL string }
 	var choices []choice
 	for _, person := range people {
-		query := url.Values{"code": {person.ID}, "state": {r.URL.Query().Get("state")}}
+		code := person.ID + " " + r.URL.Query().Get("scope")
+		query := url.Values{"code": {code}, "state": {r.URL.Query().Get("state")}}
 		choices = append(choices, choice{person.Name, r.URL.Query().Get("redirect_uri") + "?" + query.Encode()})
 	}
 	_ = loginPage.Execute(w, choices)
 }
 
 func (s *Server) token(w http.ResponseWriter, r *http.Request) {
-	id := r.FormValue("code")
+	id, scope, _ := strings.Cut(r.FormValue("code"), " ")
+	if s.Scopes != "" {
+		scope = s.Scopes
+	}
 	if id == "" {
 		id = strings.TrimPrefix(r.FormValue("refresh_token"), "refresh-")
 	}
@@ -95,7 +118,7 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusBadRequest, map[string]string{"error": "invalid_grant"})
 		return
 	}
-	reply(w, http.StatusOK, map[string]any{"access_token": "access-" + id, "refresh_token": "refresh-" + id, "expires_in": 3600})
+	reply(w, http.StatusOK, map[string]any{"access_token": "access-" + id, "refresh_token": "refresh-" + id, "expires_in": 3600, "scope": scope})
 }
 
 func (s *Server) user(next func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
@@ -168,11 +191,28 @@ func (s *Server) playlistItems(w http.ResponseWriter, r *http.Request, _ string)
 		replyError(w, http.StatusNotFound, "Resource not found", "")
 		return
 	}
+	replyPage(w, r, "item", playlists[index].tracks())
+}
+
+func (s *Server) savedTracks(w http.ResponseWriter, r *http.Request, _ string) {
+	liked := slices.Clone(catalog)
+	slices.Reverse(liked)
+	replyPage(w, r, "track", liked)
+}
+
+func replyPage(w http.ResponseWriter, r *http.Request, key string, tracks []spotify.Track) {
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	end := min(offset+limit, len(tracks))
 	items := []any{}
-	for _, track := range playlists[index].tracks() {
-		items = append(items, map[string]any{"item": trackJSON(track)})
+	for _, track := range tracks[min(offset, end):end] {
+		items = append(items, map[string]any{key: trackJSON(track)})
 	}
-	reply(w, http.StatusOK, map[string]any{"items": items, "next": nil})
+	var next any
+	if end < len(tracks) {
+		next = "more"
+	}
+	reply(w, http.StatusOK, map[string]any{"items": items, "total": len(tracks), "next": next})
 }
 
 func (s *Server) playback(w http.ResponseWriter, r *http.Request, id string) {
@@ -259,7 +299,7 @@ func trackJSON(track spotify.Track) map[string]any {
 	return map[string]any{
 		"id": track.ID, "uri": track.URI, "type": "track", "name": track.Title, "duration_ms": track.Duration.Milliseconds(),
 		"artists": []any{map[string]string{"name": track.Artists}},
-		"album":   map[string]any{"images": []any{map[string]any{"url": track.ImageURL, "width": 300}}},
+		"album":   map[string]any{"images": []any{map[string]any{"url": track.CoverURL, "width": 640}, map[string]any{"url": track.ImageURL, "width": 300}}},
 	}
 }
 

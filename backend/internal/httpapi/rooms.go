@@ -194,6 +194,10 @@ func (s *server) addToQueue(w http.ResponseWriter, r *http.Request, user store.U
 		return
 	}
 	tracks, err := s.loadTracks(r.Context(), s.Accounts.Spotify(user.ID), body.TrackIDs, body.PlaylistID)
+	if err != nil && body.PlaylistID != "" {
+		s.failPlaylist(w, err)
+		return
+	}
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -215,6 +219,10 @@ func (s *server) loadTracks(ctx context.Context, session *spotify.Session, ids [
 	}
 	tracks := make([]spotify.Track, len(ids))
 	for i, id := range ids {
+		if track, ok := s.seen.get(id); ok {
+			tracks[i] = track
+			continue
+		}
 		track, err := session.Track(ctx, id)
 		if err != nil {
 			return nil, err

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
@@ -22,13 +23,15 @@ import (
 
 type app struct {
 	*testing.T
-	url string
+	url  string
+	fake *fakespotify.Server
 }
 
 func startApp(t *testing.T) *app {
 	t.Helper()
 	db := store.OpenTest(t)
-	fake := httptest.NewServer(fakespotify.NewServer())
+	simulation := fakespotify.NewServer()
+	fake := httptest.NewServer(simulation)
 	t.Cleanup(fake.Close)
 
 	server := httptest.NewUnstartedServer(nil)
@@ -44,7 +47,7 @@ func startApp(t *testing.T) *app {
 	server.Config.Handler = NewHandler(Dependencies{Log: log, Store: db, Accounts: users, Rooms: rooms, Closing: t.Context()})
 	server.Start()
 	t.Cleanup(server.Close)
-	return &app{t, url}
+	return &app{t, url, simulation}
 }
 
 type visitor struct {
@@ -66,7 +69,7 @@ func (a *app) login(name string) *visitor {
 	page := v.get("/api/auth/login?next=/")
 	for _, link := range loginLinks.FindAllStringSubmatch(page, -1) {
 		if strings.Contains(link[1], "code="+name) {
-			response, err := v.client.Get(strings.ReplaceAll(link[1], "&amp;", "&"))
+			response, err := v.client.Get(html.UnescapeString(link[1]))
 			if err != nil {
 				a.Fatal(err)
 			}

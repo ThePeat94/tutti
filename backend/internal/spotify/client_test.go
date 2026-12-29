@@ -184,6 +184,23 @@ func TestPlaylistTracksReadsAllPagesAndSkipsPodcasts(t *testing.T) {
 	}
 }
 
+func TestLikedSongsComeInPages(t *testing.T) {
+	session, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.String() != "/me/tracks?limit=50&offset=50" {
+			t.Errorf("url = %s", r.URL)
+		}
+		_, _ = io.WriteString(w, `{"total":180,"next":"more","items":[{"track":{"id":"1","uri":"spotify:track:1","type":"track","name":"One","duration_ms":1000,
+			"album":{"images":[{"url":"640","width":640},{"url":"300","width":300},{"url":"64","width":64}]}}}]}`)
+	})
+	page, err := session.PlaylistPage(t.Context(), LikedSongs, 50)
+	if err != nil || page.Total != 180 || page.Next != 100 || len(page.Tracks) != 1 {
+		t.Fatalf("page = %+v, %v", page, err)
+	}
+	if track := page.Tracks[0]; track.ImageURL != "300" || track.CoverURL != "640" {
+		t.Errorf("pictures = %s, %s", track.ImageURL, track.CoverURL)
+	}
+}
+
 func TestExpiredRefreshTokenAsksForLogin(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)

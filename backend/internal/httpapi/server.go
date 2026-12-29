@@ -31,10 +31,11 @@ type Dependencies struct {
 
 type server struct {
 	Dependencies
+	seen trackCache
 }
 
 func NewHandler(deps Dependencies) http.Handler {
-	s := &server{deps}
+	s := &server{Dependencies: deps}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.health)
 
@@ -45,6 +46,7 @@ func NewHandler(deps Dependencies) http.Handler {
 	mux.HandleFunc("GET /api/me", s.signedIn(s.me))
 	mux.HandleFunc("GET /api/search", s.signedIn(s.search))
 	mux.HandleFunc("GET /api/playlists", s.signedIn(s.playlists))
+	mux.HandleFunc("GET /api/playlists/{id}/tracks", s.signedIn(s.playlistTracks))
 	mux.HandleFunc("GET /api/devices", s.signedIn(s.devices))
 
 	mux.HandleFunc("POST /api/rooms", s.signedIn(s.createRoom))
