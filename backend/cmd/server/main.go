@@ -12,8 +12,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ThePeat94/spotify-sync/internal/accounts"
 	"github.com/ThePeat94/spotify-sync/internal/config"
 	"github.com/ThePeat94/spotify-sync/internal/httpapi"
+	"github.com/ThePeat94/spotify-sync/internal/room"
+	"github.com/ThePeat94/spotify-sync/internal/spotify"
 	"github.com/ThePeat94/spotify-sync/internal/store"
 )
 
@@ -45,12 +48,28 @@ func serve(ctx context.Context) error {
 	}
 	defer db.Close()
 
+	users := accounts.New(db, spotify.NewClient(spotify.Config{
+		ClientID:     cfg.Spotify.ClientID,
+		ClientSecret: cfg.Spotify.ClientSecret,
+		AccountsURL:  cfg.Spotify.AccountsURL,
+		APIURL:       cfg.Spotify.APIURL,
+		RedirectURL:  cfg.RedirectURL(),
+	}))
+	rooms, err := room.Open(ctx, db, func(personID string) room.Player { return users.Spotify(personID) }, log)
+	if err != nil {
+		return err
+	}
+
 	server := &http.Server{
 		Addr: cfg.ListenAddr,
 		Handler: httpapi.NewHandler(httpapi.Dependencies{
-			Log:       log,
-			StaticDir: cfg.StaticDir,
-			Ping:      db.Ping,
+			Log:           log,
+			StaticDir:     cfg.StaticDir,
+			SecureCookies: cfg.SecureCookies(),
+			Store:         db,
+			Accounts:      users,
+			Rooms:         rooms,
+			Closing:       ctx,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
