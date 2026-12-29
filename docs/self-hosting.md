@@ -1,0 +1,74 @@
+# Host Tutti yourself
+
+You need a computer or server with Docker, a Spotify Premium account and about ten minutes.
+
+## 1. Create a Spotify app
+
+Spotify only lets registered apps control playback, and it limits private apps to a few people. That is why every
+installation of Tutti needs its own app.
+
+1. Open the [Spotify dashboard](https://developer.spotify.com/dashboard) and click **Create app**.
+2. Choose any name and description. Under **APIs used**, select **Web API**.
+3. Enter the redirect address:
+   - to try it on your computer: `http://127.0.0.1:8080/api/auth/callback`
+   - on a server: `https://jam.example.com/api/auth/callback`
+4. Open the settings of the app and copy the client ID and the client secret.
+5. Under **User Management**, add the name and the Spotify email address of everyone who should listen with you.
+   Spotify allows five people besides you.
+
+## 2. Start Tutti
+
+```sh
+git clone https://github.com/ThePeat94/spotify-sync.git
+cd spotify-sync
+make env    # creates .env with random secrets
+```
+
+Add the client ID and the client secret to `.env`. On a server, also change `PUBLIC_URL`. Then:
+
+```sh
+make up
+```
+
+Open the address from `PUBLIC_URL`. On your own computer that is http://127.0.0.1:8080, not `localhost`, which Spotify
+rejects.
+
+You can test with phones before you have a server: log in on the computer, once per person and browser profile, and
+open Spotify on the phones. Tutti controls the Spotify app wherever it runs.
+
+## 3. Add HTTPS on a server
+
+Phones and friends need an address with HTTPS. Tutti itself only listens on `127.0.0.1:8080`, so nothing is public until
+a reverse proxy forwards to it.
+
+**You have no web server yet:** remove the `#` in front of `COMPOSE_PROFILES=https` in `.env` and run `make up` again.
+Caddy starts next to Tutti and gets a certificate by itself. The ports 80 and 443 have to be free.
+
+**You have nginx:** use [deploy/nginx.conf](../deploy/nginx.conf) as a template. The important part is
+`proxy_buffering off`, because otherwise live updates arrive late.
+
+If port 8080 is taken, set `PORT` in `.env`.
+
+## Update, back up, restore
+
+| Task    | Command                                                                                                     |
+| ------- | ----------------------------------------------------------------------------------------------------------- |
+| Update  | `git pull && make up`                                                                                       |
+| Back up | `make backup`                                                                                               |
+| Restore | `docker compose stop app && docker compose exec -T db pg_restore -U tutti -d tutti --clean < backups/FILE && make up` |
+
+Keep a copy of `.env` with the backups. Without its `APP_SECRET`, the stored Spotify logins are unreadable, and everyone
+has to log in again.
+
+An update restarts the server within seconds. The music does not stop, because every Spotify app already knows the next
+songs.
+
+## If something does not work
+
+| What you see                                  | Reason and solution                                                                              |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| "INVALID_CLIENT: Invalid redirect URI"        | The address in the dashboard and `PUBLIC_URL` differ. Compare them character by character.       |
+| "Not on the allowlist"                        | Add the person under **User Management** in the dashboard, then let them log in again.           |
+| "Spotify is not open"                         | Open the Spotify app and press play once. Phones sign off some time after the music has stopped. |
+| Someone is off by several seconds in each song | Turn off **Crossfade** in their Spotify settings.                                                |
+| "Login expired"                               | Spotify asks for a new login every six months.                                                   |
