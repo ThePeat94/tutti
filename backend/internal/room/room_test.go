@@ -676,6 +676,20 @@ func TestALongQueueInSpotifyDoesNotDisturbTheRoom(t *testing.T) {
 	})
 }
 
+func TestAQueuedSongThatPlaysIsNotOwnMusic(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a", "b", "c")
+		p.play()
+		p.after(30 * time.Second)
+		p.players["ben"].AddToQueue(lookup("x"))
+		p.after(3 * time.Minute)
+		p.wantTogether("x", time.Second, "ada", "ben")
+		p.must(p.room.Skip(p.ctx, p.itemID("x")))
+		p.after(20 * time.Second)
+		p.wantTogether("b", time.Second, "ada", "ben")
+	})
+}
+
 func TestSongsQueuedInSpotifyWaitForSpace(t *testing.T) {
 	inBubble(t, []string{"ada", "ben"}, func(p *party) {
 		p.add("a", "b", "c", "d", "e", "f", "g", "h")

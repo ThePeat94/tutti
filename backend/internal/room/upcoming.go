@@ -72,6 +72,9 @@ func (u *upcoming) catchUp(item Item) {
 }
 
 func (u *upcoming) knows(seen *spotify.Playback) bool {
+	if u.Loaded != nil && plays(seen, u.Current) {
+		return true
+	}
 	return playsAny(seen, u.Loaded) || slices.Contains(u.Queued, seen.Track.URI) || slices.Contains(u.Queued, seen.LinkedTo)
 }
 
