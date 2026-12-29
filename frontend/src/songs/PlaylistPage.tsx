@@ -54,9 +54,14 @@ export function PlaylistPage() {
         </div>
       </header>
       {total ? <AddAll id={playlistId} name={name} total={total} /> : null}
-      {error && <p className={styles.message}>{error.message}</p>}
       {total === 0 && <p className={styles.message}>This playlist has no songs.</p>}
       <SongList tracks={data?.pages.flatMap(({ tracks }) => tracks) ?? []} label="Songs" />
+      {error && <p className={styles.message}>{error.message}</p>}
+      {error && data && (
+        <Button look="quiet" onClick={() => fetchNextPage()}>
+          Load the other songs
+        </Button>
+      )}
       {hasNextPage && !isFetching && !error && <LoadMore onReach={fetchNextPage} />}
     </section>
   );

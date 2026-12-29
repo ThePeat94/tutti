@@ -31,6 +31,29 @@ test('adds a whole playlist in a random order', async () => {
   expect(screen.getAllByRole('listitem')).toHaveLength(2);
 });
 
+test('goes on with a playlist after a page has failed', async () => {
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(private report: (entries: { isIntersecting: boolean }[]) => void) {}
+      observe() {
+        this.report([{ isIntersecting: true }]);
+      }
+      disconnect() {}
+    },
+  );
+  vi.spyOn(api, 'playlistPage')
+    .mockResolvedValueOnce({ tracks: [song('Copper Sky')], total: 2, next: 1 })
+    .mockRejectedValueOnce(new Error('No connection'))
+    .mockResolvedValueOnce({ tracks: [song('Encore')], total: 2, next: 0 });
+  show();
+  await userEvent.click(await screen.findByRole('button', { name: 'Load the other songs' }));
+  expect(await screen.findByText('Encore')).toBeTruthy();
+  expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  expect(screen.queryByText('No connection')).toBeNull();
+  vi.unstubAllGlobals();
+});
+
 test('explains playlists that Spotify keeps closed', async () => {
   vi.spyOn(api, 'playlistPage').mockRejectedValue(
     new ApiError(404, 'playlist_unavailable', 'Spotify keeps this playlist closed.'),
