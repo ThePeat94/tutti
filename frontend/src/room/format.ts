@@ -34,7 +34,7 @@ export function statusText({ status, driftMs }: Listener): string {
     case 'elsewhere':
       return 'Elsewhere';
     case 'unplayable':
-      return 'Skips this song';
+      return 'Other song';
     case 'unreachable':
       return 'No answer';
     case 'login_expired':
