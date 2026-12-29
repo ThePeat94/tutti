@@ -22,6 +22,9 @@ import (
 
 const shutdownTimeout = 5 * time.Second
 
+// Set by the Dockerfile.
+var version = "local"
+
 func main() {
 	run := serve
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
@@ -64,6 +67,7 @@ func serve(ctx context.Context) error {
 		Addr: cfg.ListenAddr,
 		Handler: httpapi.NewHandler(httpapi.Dependencies{
 			Log:           log,
+			Version:       version,
 			StaticDir:     cfg.StaticDir,
 			SecureCookies: cfg.SecureCookies(),
 			Store:         db,
@@ -79,7 +83,7 @@ func serve(ctx context.Context) error {
 func listen(ctx context.Context, server *http.Server, log *slog.Logger, publicURL string) error {
 	failed := make(chan error, 1)
 	go func() { failed <- server.ListenAndServe() }()
-	log.Info("Tutti is running", "url", publicURL, "listen", server.Addr)
+	log.Info("Tutti is running", "version", version, "url", publicURL, "listen", server.Addr)
 
 	select {
 	case err := <-failed:

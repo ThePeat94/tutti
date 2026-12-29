@@ -18,6 +18,7 @@ const maxBodyBytes = 64 << 10
 
 type Dependencies struct {
 	Log           *slog.Logger
+	Version       string
 	StaticDir     string
 	SecureCookies bool
 	Store         *store.Store
@@ -74,7 +75,7 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "database_unavailable", "The database does not answer.")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": s.Version})
 }
 
 func secureHeaders(next http.Handler) http.Handler {

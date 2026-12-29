@@ -2,9 +2,13 @@ name: tutti
 
 services:
   app:
+    # With one TUTTI_VERSION per release, the previous image stays for a rollback.
+    image: tutti:${TUTTI_VERSION:-local}
     build:
       context: .
       target: app
+      args:
+        VERSION: ${TUTTI_VERSION:-local}
     environment:
       PUBLIC_URL: ${PUBLIC_URL:-http://127.0.0.1:8080}
       SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:?is missing, see .env.example}
