@@ -33,7 +33,9 @@ flowchart LR
 follows from that, so songs change on schedule even if nobody is connected.
 
 **Spotify gets a list of songs, not one at a time.** Each app plays from one song to the next by itself, without a gap
-and without a request. If the queue changes, Tutti sends the new list just before the current song ends.
+and without a request. If the queue changes, Tutti sends the new list just before the current song ends. The last song is
+repeated at the end of the list as a marker and paused before it starts over, because Spotify would go on with music of
+its own.
 
 **One worker per listener.** It compares what Spotify reports with the clock of the room and decides:
 
@@ -56,6 +58,29 @@ The rules are in [`judge.go`](../backend/internal/room/judge.go), a function wit
 [scenario tests](../backend/internal/room/room_test.go) run whole evenings with simulated apps in virtual time, in
 milliseconds.
 
+## Songs that people queue in Spotify
+
+Nobody has to leave their Spotify app to take part. Every 20 seconds, and shortly before a song ends, the worker reads the
+queue of the app. Spotify plays songs that a person has queued before the rest of the list, so everything in front of the
+known list is new and moves to that person's queue in the room.
+
+Spotify offers no way to remove a song from its queue, so it stays there and wants to be played next. Tutti prevents that
+by sending the list again just before the current song ends. If the queued song is the next one in the room anyway, the
+app may simply go on. Tutti remembers in the database which songs it has already taken over, so nobody's song appears
+twice.
+
+Spotify does not document how its queue behaves. The simulation contains our assumptions: queued songs survive a new list
+and play before it. A [test with random evenings](../backend/internal/room/evening_test.go) lets five people pause, skip,
+queue and close their apps in every order. Checks with real apps are still open.
+
+## Limits
+
+Spotify counts all requests of one developer account together. While music plays, a worker needs about 400 requests an
+hour, mostly for looking at the position and the queue every 20 seconds. If the limit is reached, the music goes on from
+the list that the apps already have.
+
+A room takes five people, and everyone can have 100 songs waiting.
+
 ## Decisions
 
 **The server controls playback, not the browser.** Phones suspend browser tabs in the background. With the server in
@@ -63,7 +88,8 @@ charge, the page can be closed. The price is that the server stores refresh toke
 is not in the database.
 
 **Server-sent events instead of WebSockets.** Updates only flow to the browser, and commands are ordinary requests.
-Browsers reconnect on their own, and every message contains the whole room, so no message has to be repeated.
+Browsers reconnect on their own, and the first message contains the whole room, so no message has to be repeated. After
+that, the queue only follows when it has changed, because it is by far the largest part and phones pay for it.
 
 **One process.** Rooms live in memory and are saved with every change. A restart takes seconds and does not stop the
 music. Several instances would need to agree on who controls which listener. With five people per Spotify app, that is

@@ -61,7 +61,7 @@ Backups contain the Spotify logins of everyone, encrypted with `APP_SECRET`. Kee
 and not next to the backups, because together they give access to these accounts. If you lose the secret, everyone has to
 log in again, and nothing else is lost.
 
-An update restarts the server within seconds. The music does not stop, because every Spotify app already knows the next
+An update restarts the server within seconds. Some updates need more permissions, then everyone has to log in again. The music does not stop, because every Spotify app already knows the next
 songs.
 
 ## If something does not work
@@ -69,7 +69,8 @@ songs.
 | What you see                                  | Reason and solution                                                                              |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | "INVALID_CLIENT: Invalid redirect URI"        | The address in the dashboard and `PUBLIC_URL` differ. Compare them character by character.       |
-| "Not on the allowlist"                        | Add the person under **User Management** in the dashboard, then let them log in again.           |
-| "Spotify is not open"                         | Open the Spotify app and press play once. Phones sign off some time after the music has stopped. |
+| "Spotify does not let you in yet"             | Add the person under **User Management** in the dashboard, then let them log in again.           |
+| "Open Spotify to listen"                      | Open the Spotify app and press play once. Phones sign off some time after the music has stopped. |
 | Someone is off by several seconds in each song | Turn off **Crossfade** in their Spotify settings.                                                |
-| "Login expired"                               | Spotify asks for a new login every six months.                                                   |
+| "Your Spotify login has expired"              | Spotify asks for a new login every six months. An update that needs more permissions does too.   |
+| "Spotify allows this server no more requests" | Spotify limits the requests of a developer account per day. Everything works again after a while. |
