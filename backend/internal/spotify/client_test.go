@@ -1,0 +1,151 @@
+package spotify
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+)
+
+type fakeTokens struct{ renewed int }
+
+func (f *fakeTokens) AccessToken(_ context.Context, renew bool) (string, error) {
+	if renew {
+		f.renewed++
+		return "new", nil
+	}
+	return "old", nil
+}
+
+func serve(t *testing.T, handler http.HandlerFunc) (*Session, *fakeTokens) {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	tokens := &fakeTokens{}
+	return NewClient(Config{APIURL: server.URL, AccountsURL: server.URL}).Session(tokens), tokens
+}
+
+func TestPlaySendsTracksAndPosition(t *testing.T) {
+	session, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var got struct {
+			URIs       []string `json:"uris"`
+			PositionMs int      `json:"position_ms"`
+		}
+		if err := json.Unmarshal(body, &got); err != nil {
+			t.Error(err)
+		}
+		if r.Method != http.MethodPut || r.URL.String() != "/me/player/play?device_id=phone" {
+			t.Errorf("%s %s", r.Method, r.URL)
+		}
+		if len(got.URIs) != 2 || got.PositionMs != 1500 {
+			t.Errorf("body = %s", body)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	if err := session.Play(t.Context(), []string{"a", "b"}, 1500*time.Millisecond, "phone"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestPlaybackWithoutActiveDeviceIsNil(t *testing.T) {
+	session, _ := serve(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	if playback, err := session.Playback(t.Context()); playback != nil || err != nil {
+		t.Errorf("playback = %+v, %v", playback, err)
+	}
+}
+
+func TestExpiredAccessTokenIsRenewedOnce(t *testing.T) {
+	session, tokens := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "Bearer old" {
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+	})
+	if err := session.Pause(t.Context()); err != nil || tokens.renewed != 1 {
+		t.Errorf("renewed %d times, %v", tokens.renewed, err)
+	}
+}
+
+func TestRateLimitStopsFurtherRequests(t *testing.T) {
+	requests := 0
+	session, _ := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		requests++
+		w.Header().Set("Retry-After", "30")
+		w.WriteHeader(http.StatusTooManyRequests)
+	})
+	for range 3 {
+		var limit *RateLimitError
+		if err := session.Pause(t.Context()); !errors.As(err, &limit) || time.Until(limit.Until) < 25*time.Second {
+			t.Errorf("error = %v", err)
+		}
+	}
+	if requests != 1 {
+		t.Errorf("%d requests reached Spotify", requests)
+	}
+}
+
+func TestErrorsNameTheCause(t *testing.T) {
+	for _, test := range []struct {
+		status int
+		body   string
+		want   error
+	}{
+		{404, `{"error":{"status":404,"message":"Player command failed: No active device found","reason":"NO_ACTIVE_DEVICE"}}`, ErrNoDevice},
+		{404, `{"error":{"status":404,"message":"Device not found"}}`, ErrNoDevice},
+		{403, `{"error":{"status":403,"message":"Player command failed: Premium required","reason":"PREMIUM_REQUIRED"}}`, ErrPremiumRequired},
+		{403, `Check settings on developer.spotify.com/dashboard, the user may not be registered.`, ErrNotAllowed},
+	} {
+		session, _ := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(test.status)
+			_, _ = io.WriteString(w, test.body)
+		})
+		if err := session.Seek(t.Context(), 0); !errors.Is(err, test.want) {
+			t.Errorf("%s: got %v", test.body, err)
+		}
+	}
+}
+
+func TestPausingTwiceIsFine(t *testing.T) {
+	session, _ := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"error":{"status":403,"message":"Player command failed: Restriction violated","reason":"UNKNOWN"}}`)
+	})
+	if err := session.Pause(t.Context()); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestPlaylistTracksReadsAllPagesAndSkipsPodcasts(t *testing.T) {
+	session, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/playlists/mix/items" {
+			t.Errorf("path = %s", r.URL.Path)
+		}
+		if r.URL.Query().Get("offset") == "0" {
+			_, _ = io.WriteString(w, `{"next":"more","items":[
+				{"item":{"id":"1","uri":"spotify:track:1","type":"track","name":"One","duration_ms":1000,"artists":[{"name":"A"},{"name":"B"}]}},
+				{"item":{"id":"2","uri":"spotify:episode:2","type":"episode","name":"Podcast","duration_ms":1000}},
+				{"item":null}]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"next":null,"items":[{"track":{"id":"3","uri":"spotify:track:3","type":"track","name":"Three","duration_ms":1000}}]}`)
+	})
+	tracks, err := session.PlaylistTracks(t.Context(), "mix", 100)
+	if err != nil || len(tracks) != 2 || tracks[0].Artists != "A, B" || tracks[1].Title != "Three" {
+		t.Errorf("tracks = %+v, %v", tracks, err)
+	}
+}
+
+func TestExpiredRefreshTokenAsksForLogin(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"error":"invalid_grant","error_description":"Refresh token expired"}`)
+	}))
+	defer server.Close()
+	if _, err := NewClient(Config{AccountsURL: server.URL}).Refresh(t.Context(), "old"); !errors.Is(err, ErrLoginExpired) {
+		t.Errorf("error = %v", err)
+	}
+}
