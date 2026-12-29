@@ -28,6 +28,8 @@ var people = []person{
 	{"ada", "Ada", spotify.Device{ID: "ada-phone", Name: "Ada's iPhone", Type: "Smartphone"}, 300 * time.Millisecond},
 	{"ben", "Ben", spotify.Device{ID: "ben-laptop", Name: "Ben's laptop", Type: "Computer"}, 900 * time.Millisecond},
 	{"cleo", "Cleo", spotify.Device{ID: "cleo-phone", Name: "Cleo's Pixel", Type: "Smartphone"}, 600 * time.Millisecond},
+	{"dana", "Dana", spotify.Device{ID: "dana-tablet", Name: "Dana's iPad", Type: "Tablet"}, 450 * time.Millisecond},
+	{"emil", "Emil", spotify.Device{ID: "emil-desktop", Name: "Emil's desktop", Type: "Computer"}, 700 * time.Millisecond},
 }
 
 // Server offers the part of the Spotify Web API that Tutti uses.
