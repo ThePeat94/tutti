@@ -1,0 +1,56 @@
+name: tutti
+
+services:
+  app:
+    build:
+      context: .
+      target: app
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:-http://127.0.0.1:8080}
+      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:?is missing, see .env.example}
+      SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:?is missing, see .env.example}
+      APP_SECRET: ${APP_SECRET:?is missing, run make env}
+      DATABASE_URL: postgres://tutti:${POSTGRES_PASSWORD:?is missing, run make env}@db:5432/tutti?sslmode=disable
+    ports:
+      # Only this computer can reach the port. The reverse proxy adds HTTPS.
+      - "127.0.0.1:${PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: tutti
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tutti -d tutti"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    profiles: [https]
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:-}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on: [app]
+    restart: unless-stopped
+
+volumes:
+  db:
+  caddy:
