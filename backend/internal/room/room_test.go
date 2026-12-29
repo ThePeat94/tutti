@@ -302,6 +302,20 @@ func TestQueueChangesDoNotInterruptTheSong(t *testing.T) {
 	})
 }
 
+func TestPlayWhilePlayingDoesNotInterruptTheOthers(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a", "b")
+		p.play()
+		p.after(30 * time.Second)
+		p.players["ben"].Commands()
+		p.play()
+		p.after(20 * time.Second)
+		if commands := p.players["ben"].Commands(); len(commands) != 0 {
+			t.Errorf("interrupted by %v", commands)
+		}
+	})
+}
+
 func TestTwoPeopleSkipOneSong(t *testing.T) {
 	inBubble(t, []string{"ada", "ben"}, func(p *party) {
 		p.add("a", "b", "c")

@@ -60,6 +60,13 @@ func (s State) Remaining(now time.Time) time.Duration {
 	return current.Track.Duration - s.clock(now)
 }
 
+// continues tells whether the music goes on as it did before.
+func (s State) continues(before State) bool {
+	current, _ := s.Current()
+	previous, _ := before.Current()
+	return current.ID == previous.ID && s.Playing == before.Playing && s.Position == before.Position && s.Since.Equal(before.Since)
+}
+
 // Advance drops the songs that have ended since the last change.
 func (s *State) Advance(now time.Time) (changed bool) {
 	for s.Playing && s.Remaining(now) <= 0 {

@@ -28,7 +28,7 @@ type Room struct {
 
 	mu        sync.Mutex
 	state     State
-	epoch     int // counts the commands that every Spotify app has to carry out
+	epoch     int // counts the changes that every Spotify app has to follow at once
 	listeners []*listener
 	watchers  map[chan struct{}]struct{}
 	songEnd   *time.Timer
@@ -87,7 +87,7 @@ func (r *Room) Watch() (changes <-chan struct{}, stop func()) {
 // Play starts the music for everyone. The person who asks for it also gets it
 // if they were away or listened to something else.
 func (r *Room) Play(ctx context.Context, personID string) error {
-	return r.change(ctx, true, func(s *State, now time.Time) error {
+	return r.change(ctx, func(s *State, now time.Time) error {
 		r.requestLocked(personID, "")
 		s.Play(now)
 		return nil
@@ -95,7 +95,7 @@ func (r *Room) Play(ctx context.Context, personID string) error {
 }
 
 func (r *Room) Pause(ctx context.Context) error {
-	return r.change(ctx, true, func(s *State, now time.Time) error {
+	return r.change(ctx, func(s *State, now time.Time) error {
 		s.Pause(now)
 		return nil
 	})
@@ -104,7 +104,7 @@ func (r *Room) Pause(ctx context.Context) error {
 // Skip does nothing if the song is over already. Two people who press the
 // button at the same time therefore skip one song and not two.
 func (r *Room) Skip(ctx context.Context, itemID string) error {
-	return r.change(ctx, true, func(s *State, now time.Time) error {
+	return r.change(ctx, func(s *State, now time.Time) error {
 		if current, ok := s.Current(); !ok || current.ID != itemID {
 			return ErrUnknownItem
 		}
@@ -114,7 +114,7 @@ func (r *Room) Skip(ctx context.Context, itemID string) error {
 }
 
 func (r *Room) Seek(ctx context.Context, itemID string, position time.Duration) error {
-	return r.change(ctx, true, func(s *State, now time.Time) error {
+	return r.change(ctx, func(s *State, now time.Time) error {
 		if current, ok := s.Current(); !ok || current.ID != itemID {
 			return ErrUnknownItem
 		}
@@ -129,7 +129,7 @@ func (r *Room) Add(ctx context.Context, personID string, tracks []spotify.Track)
 	for i, track := range tracks {
 		items[i] = Item{ID: rand.Text(), Track: track, AddedBy: personID}
 	}
-	err = r.change(ctx, false, func(s *State, _ time.Time) error {
+	err = r.change(ctx, func(s *State, _ time.Time) error {
 		before := len(s.Queue)
 		s.Add(items)
 		if added = len(s.Queue) - before; added == 0 && len(items) > 0 {
@@ -149,7 +149,7 @@ func (r *Room) PlayNext(ctx context.Context, itemID string) error {
 }
 
 func (r *Room) changeUpcoming(ctx context.Context, itemID string, apply func(*State, string) bool) error {
-	return r.change(ctx, false, func(s *State, _ time.Time) error {
+	return r.change(ctx, func(s *State, _ time.Time) error {
 		if !apply(s, itemID) {
 			return ErrUnknownItem
 		}
@@ -174,12 +174,13 @@ func (r *Room) requestLocked(personID, deviceID string) {
 }
 
 // change applies a wish to a copy, so that a failed save leaves the room as it was.
-func (r *Room) change(ctx context.Context, command bool, apply func(*State, time.Time) error) error {
+func (r *Room) change(ctx context.Context, apply func(*State, time.Time) error) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := time.Now()
 	next := r.state.clone()
 	next.Advance(now)
+	before := next
 	if err := apply(&next, now); err != nil {
 		return err
 	}
@@ -188,7 +189,7 @@ func (r *Room) change(ctx context.Context, command bool, apply func(*State, time
 	if err := r.save(ctx, r.Code, next); err != nil {
 		return err
 	}
-	if command {
+	if !next.continues(before) {
 		r.epoch++
 	}
 	r.setState(next)
