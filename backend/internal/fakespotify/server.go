@@ -51,6 +51,7 @@ func NewServer() *Server {
 	s.mux.HandleFunc("GET /v1/me/playlists", s.user(s.playlists))
 	s.mux.HandleFunc("GET /v1/playlists/{id}/items", s.user(s.playlistItems))
 	s.mux.HandleFunc("GET /v1/me/player", s.user(s.playback))
+	s.mux.HandleFunc("GET /v1/me/player/queue", s.user(s.queue))
 	s.mux.HandleFunc("GET /v1/me/player/devices", s.user(s.devices))
 	s.mux.HandleFunc("PUT /v1/me/player/play", s.user(s.play))
 	s.mux.HandleFunc("POST /v1/me/player/next", s.command(func(p *Player, r *http.Request) error { return p.Next(r.Context()) }))
@@ -190,6 +191,15 @@ func (s *Server) playback(w http.ResponseWriter, r *http.Request, id string) {
 	reply(w, http.StatusOK, body)
 }
 
+func (s *Server) queue(w http.ResponseWriter, r *http.Request, id string) {
+	queue, _ := s.players[id].Queue(r.Context())
+	items := make([]any, len(queue))
+	for i, track := range queue {
+		items[i] = trackJSON(track)
+	}
+	reply(w, http.StatusOK, map[string]any{"currently_playing": nil, "queue": items})
+}
+
 func (s *Server) devices(w http.ResponseWriter, r *http.Request, id string) {
 	devices, _ := s.players[id].Devices(r.Context())
 	reply(w, http.StatusOK, map[string]any{"devices": append([]spotify.Device{}, devices...)})
@@ -227,6 +237,10 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request) {
 		player.PressPause()
 	case "play":
 		player.PressPlay()
+	case "next":
+		player.PressNext()
+	case "queue":
+		player.AddToQueue(findTrack("spotify:track:" + r.URL.Query().Get("track")))
 	case "close":
 		player.Close()
 	case "open":

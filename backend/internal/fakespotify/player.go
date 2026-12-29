@@ -13,8 +13,9 @@ import (
 )
 
 // Player behaves like the Spotify app of one person, including the parts that
-// make synchronizing hard: commands take effect late, and after the last song
-// it continues with music of its own choice.
+// make synchronizing hard: commands take effect late, songs that the person has
+// queued come before the loaded list and survive a new one, and after the last
+// song it continues with music of its own choice.
 type Player struct {
 	Latency time.Duration
 	Lookup  func(uri string) spotify.Track
@@ -25,6 +26,8 @@ type Player struct {
 	active   bool
 	list     []spotify.Track
 	index    int
+	queued   []spotify.Track
+	between  *spotify.Track // a queued song that plays before the list goes on
 	playing  bool
 	position time.Duration
 	since    time.Time
@@ -48,9 +51,41 @@ func (p *Player) Playback(context.Context) (*spotify.Playback, error) {
 	p.roll(now)
 	seen := &spotify.Playback{At: now, Device: *p.device, Playing: p.playing, Position: p.positionAt(now), Shuffle: p.shuffle}
 	if len(p.list) > 0 {
-		seen.Track = p.list[p.index]
+		seen.Track = p.current()
 	}
 	return seen, nil
+}
+
+func (p *Player) Queue(context.Context) ([]spotify.Track, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.failure != nil {
+		return nil, p.failure
+	}
+	p.roll(time.Now())
+	queue := slices.Clone(p.queued)
+	if len(p.list) > 0 {
+		queue = append(queue, p.list[p.index+1:]...)
+	}
+	queue = append(queue, Autoplay)
+	return queue[:min(len(queue), 20)], nil
+}
+
+func (p *Player) current() spotify.Track {
+	if p.between != nil {
+		return *p.between
+	}
+	return p.list[p.index]
+}
+
+func (p *Player) advance() {
+	if p.between = nil; len(p.queued) > 0 {
+		p.between, p.queued = &p.queued[0], p.queued[1:]
+		return
+	}
+	if p.index++; p.index >= len(p.list) {
+		p.list, p.index = append(p.list, Autoplay), len(p.list)
+	}
 }
 
 func (p *Player) Devices(context.Context) ([]spotify.Device, error) {
@@ -68,6 +103,7 @@ func (p *Player) Play(_ context.Context, uris []string, position time.Duration, 
 		for _, uri := range uris {
 			p.list = append(p.list, p.Lookup(uri))
 		}
+		p.between = nil
 		p.index, p.playing, p.position, p.since = 0, true, position, now.Add(p.Latency)
 	})
 }
@@ -80,9 +116,7 @@ func (p *Player) Resume(context.Context) error {
 
 func (p *Player) Next(context.Context) error {
 	return p.command("next", "", func(now time.Time) {
-		if p.index++; p.index >= len(p.list) {
-			p.list, p.index = append(p.list, Autoplay), len(p.list)
-		}
+		p.advance()
 		p.playing, p.position, p.since = true, 0, now.Add(p.Latency)
 	})
 }
@@ -130,13 +164,10 @@ func (p *Player) positionAt(now time.Time) time.Duration {
 
 // roll moves on to the song that plays now.
 func (p *Player) roll(now time.Time) {
-	for p.playing && p.positionAt(now) >= p.list[p.index].Duration {
-		p.since = p.since.Add(p.list[p.index].Duration - p.position)
+	for p.playing && p.positionAt(now) >= p.current().Duration {
+		p.since = p.since.Add(p.current().Duration - p.position)
 		p.position = 0
-		p.index++
-		if p.index == len(p.list) {
-			p.list = append(p.list, Autoplay)
-		}
+		p.advance()
 	}
 }
 
@@ -172,8 +203,22 @@ func (p *Player) PressPlay() {
 	p.change(func(now time.Time) { p.playing, p.since = true, now })
 }
 
+// PressNext skips to the next song.
+func (p *Player) PressNext() {
+	p.change(func(now time.Time) {
+		p.advance()
+		p.playing, p.position, p.since = true, 0, now
+	})
+}
+
+// AddToQueue is what "Add to queue" in the menu of a song does.
+func (p *Player) AddToQueue(track spotify.Track) {
+	p.change(func(time.Time) { p.queued = append(p.queued, track) })
+}
+
 func (p *Player) Choose(track spotify.Track) {
 	p.change(func(now time.Time) {
+		p.between = nil
 		p.list, p.index, p.playing, p.position, p.since = []spotify.Track{track}, 0, true, 0, now
 	})
 }

@@ -67,6 +67,24 @@ func (s *Session) Playback(ctx context.Context) (*Playback, error) {
 	return playback, nil
 }
 
+// Queue returns up to 20 songs that the app plays next: first the ones that the
+// person has queued themselves, then the rest of the loaded list.
+func (s *Session) Queue(ctx context.Context) ([]Track, error) {
+	var body struct {
+		Queue []trackBody `json:"queue"`
+	}
+	if err := s.call(ctx, http.MethodGet, "/me/player/queue", nil, nil, &body); err != nil {
+		return nil, err
+	}
+	tracks := make([]Track, len(body.Queue))
+	for i, item := range body.Queue {
+		if tracks[i] = item.track(); !item.playable() {
+			tracks[i].ID = "" // a podcast or a local file
+		}
+	}
+	return tracks, nil
+}
+
 // Devices lists the open Spotify apps that can be controlled.
 func (s *Session) Devices(ctx context.Context) ([]Device, error) {
 	var body struct {

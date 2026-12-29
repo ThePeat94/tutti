@@ -60,6 +60,21 @@ func TestPlaybackWithoutActiveDeviceIsNil(t *testing.T) {
 	}
 }
 
+func TestQueueMarksWhatIsNotASong(t *testing.T) {
+	session, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method+r.URL.Path != "GET/me/player/queue" {
+			t.Errorf("%s %s", r.Method, r.URL)
+		}
+		_, _ = io.WriteString(w, `{"currently_playing":null,"queue":[
+			{"id":"1","uri":"spotify:track:1","type":"track","name":"One","duration_ms":1000},
+			{"id":"2","uri":"spotify:episode:2","type":"episode","name":"Podcast","duration_ms":1000}]}`)
+	})
+	queue, err := session.Queue(t.Context())
+	if err != nil || len(queue) != 2 || queue[0].ID != "1" || queue[1].ID != "" || queue[1].URI != "spotify:episode:2" {
+		t.Errorf("queue = %+v, %v", queue, err)
+	}
+}
+
 func TestExpiredAccessTokenIsRenewedOnce(t *testing.T) {
 	session, tokens := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") == "Bearer old" {
