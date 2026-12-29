@@ -2,8 +2,8 @@ name: tutti
 
 services:
   app:
-    # With one TUTTI_VERSION per release, the previous image stays for a rollback.
-    image: tutti:${TUTTI_VERSION:-local}
+    # Without the source code, Docker loads this image from GitHub. TUTTI_VERSION pins a version.
+    image: ghcr.io/thepeat94/tutti:${TUTTI_VERSION:-latest}
     build:
       context: .
       target: app
@@ -11,10 +11,10 @@ services:
         VERSION: ${TUTTI_VERSION:-local}
     environment:
       PUBLIC_URL: ${PUBLIC_URL:-http://127.0.0.1:8080}
-      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:?is missing, see .env.example}
-      SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:?is missing, see .env.example}
-      APP_SECRET: ${APP_SECRET:?is missing, run make env}
-      DATABASE_URL: postgres://tutti:${POSTGRES_PASSWORD:?is missing, run make env}@db:5432/tutti?sslmode=disable
+      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:?is missing in .env, see docs/self-hosting.md}
+      SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:?is missing in .env, see docs/self-hosting.md}
+      APP_SECRET: ${APP_SECRET:?is missing in .env, see docs/self-hosting.md}
+      DATABASE_URL: postgres://tutti:${POSTGRES_PASSWORD:?is missing in .env, see docs/self-hosting.md}@db:5432/tutti?sslmode=disable
     ports:
       # Only this computer can reach the port. The reverse proxy adds HTTPS.
       - "127.0.0.1:${PORT:-8080}:8080"
