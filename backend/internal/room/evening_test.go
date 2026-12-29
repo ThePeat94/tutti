@@ -1,0 +1,150 @@
+package room
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/ThePeat94/spotify-sync/internal/spotify"
+)
+
+// TestRandomEvenings lets five people do what they want for hours. Whatever
+// happens, Ada must hear the song of the room, because she never touches the
+// player in her Spotify app. In the end everyone gets back together.
+func TestRandomEvenings(t *testing.T) {
+	for seed := range uint64(60) {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			inBubble(t, []string{"ada", "ben", "cleo", "dan", "eve"}, func(p *party) { randomEvening(p, seed) })
+		})
+	}
+}
+
+func randomEvening(p *party, seed uint64) {
+	random := rand.New(rand.NewPCG(seed, 0))
+	names := []string{"ada", "ben", "cleo", "dan", "eve"}
+	var songs []spotify.Track // written before the apps start and only read then
+	for i := range 500 {
+		songs = append(songs, song(fmt.Sprint(i), time.Duration(20+random.IntN(200))*time.Second).Track)
+	}
+	used := 0
+	newSong := func() spotify.Track {
+		used++
+		return songs[used-1]
+	}
+	add := func(name string) {
+		var tracks []spotify.Track
+		for range 1 + random.IntN(4) {
+			tracks = append(tracks, newSong())
+		}
+		_, _ = p.room.Add(p.ctx, name, tracks)
+	}
+	for _, name := range names {
+		p.players[name].Latency = time.Duration(100+random.IntN(900)) * time.Millisecond
+		p.players[name].Lookup = func(uri string) spotify.Track {
+			return songs[slices.IndexFunc(songs, func(track spotify.Track) bool { return track.URI == uri })]
+		}
+		add(name)
+	}
+	p.play()
+
+	var history []string
+	wrong := 0
+	watch := func(d time.Duration) {
+		for range int(d / time.Second) {
+			p.after(time.Second)
+			snapshot := p.room.Snapshot()
+			seen, _ := p.players["ada"].Playback(p.ctx)
+			if wrong++; !snapshot.Playing || (seen.Playing && seen.Track.URI == snapshot.Queue[0].Track.URI) {
+				wrong = 0
+			}
+			if wrong > 4 {
+				p.Fatalf("ada hears %s (playing: %v) instead of %s for %d s after %v", seen.Track.ID, seen.Playing, snapshot.Queue[0].Track.ID, wrong, history)
+			}
+		}
+	}
+
+	for range 80 {
+		name := names[random.IntN(len(names))]
+		app := p.players[name]
+		queue := p.room.Snapshot().Queue
+		var some Item
+		if len(queue) > 0 {
+			some = queue[random.IntN(len(queue))]
+		}
+		action := random.IntN(16)
+		history = append(history, fmt.Sprintf("%s:%d", name, action))
+		switch action {
+		case 0, 1:
+			add(name)
+		case 2, 3:
+			app.AddToQueue(newSong())
+		case 4:
+			if len(queue) > 0 {
+				_ = p.room.Skip(p.ctx, queue[0].ID)
+			}
+		case 5:
+			if len(queue) > 0 {
+				_ = p.room.Seek(p.ctx, queue[0].ID, time.Duration(random.Int64N(int64(queue[0].Track.Duration))))
+			}
+		case 6:
+			p.must(p.room.Pause(p.ctx))
+		case 7:
+			p.must(p.room.Play(p.ctx, name))
+		case 8:
+			_ = p.room.Remove(p.ctx, some.AddedBy, some.ID)
+		case 9:
+			_ = p.room.Move(p.ctx, some.AddedBy, some.ID, random.IntN(5))
+		case 10:
+			p.must(p.room.Shuffle(p.ctx, name))
+		}
+		if name != "ada" {
+			switch action {
+			case 11:
+				app.PressPause()
+			case 12:
+				app.PressPlay()
+			case 13:
+				app.PressNext()
+			case 14:
+				app.Close()
+				app.Open(phone, random.IntN(2) == 0)
+			case 15:
+				p.room.Rejoin(name, "")
+			}
+		}
+		watch(time.Duration(random.IntN(45)) * time.Second)
+	}
+
+	for _, name := range names {
+		add(name)
+		p.players[name].Open(phone, true)
+	}
+	for _, name := range names {
+		p.room.Rejoin(name, "")
+	}
+	p.play()
+	for range 4 { // one of these moments is not around a change of songs
+		p.after(25 * time.Second)
+		if together(p, names) {
+			return
+		}
+	}
+	for _, name := range names {
+		seen, _ := p.players[name].Playback(p.ctx)
+		p.Errorf("%s is %s and hears %s at %s", name, p.status(name), seen.Track.ID, seen.Position)
+	}
+	p.Errorf("the room plays %s at %s after %v", p.order(), p.room.Snapshot().Position, history)
+}
+
+func together(p *party, names []string) bool {
+	snapshot := p.room.Snapshot()
+	for _, name := range names {
+		seen, _ := p.players[name].Playback(p.ctx)
+		if seen == nil || !seen.Playing || seen.Track.URI != snapshot.Queue[0].Track.URI || (seen.Position-snapshot.Position).Abs() > time.Second {
+			return false
+		}
+	}
+	return true
+}

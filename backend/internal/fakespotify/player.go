@@ -200,7 +200,7 @@ func (p *Player) Close() {
 func (p *Player) PressPause() { p.change(p.pause) }
 
 func (p *Player) PressPlay() {
-	p.change(func(now time.Time) { p.playing, p.since = true, now })
+	p.change(func(now time.Time) { p.playing, p.since = len(p.list) > 0, now })
 }
 
 // PressNext skips to the next song.
