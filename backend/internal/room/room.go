@@ -318,7 +318,7 @@ func (r *Room) join(ctx context.Context, person Person, player Player, queued []
 	l := &listener{
 		person: person, room: r, player: player, log: r.log.With("listener", person.ID),
 		stop: stop, done: make(chan struct{}), wake: make(chan struct{}, 1),
-		status: StatusReady, request: wish, unsure: wish == nil, epoch: -1,
+		status: StatusReady, request: wish, unsure: wish == nil && r.state.Playing, epoch: -1,
 		upcoming: upcoming{queued: queued},
 		leads:    map[command]time.Duration{play: initialLead, seekTo: initialLead},
 	}

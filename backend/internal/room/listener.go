@@ -291,6 +291,9 @@ func (l *listener) takeOver(ctx context.Context, state State, epoch int) time.Du
 	l.unsure = false
 	switch playing := seen != nil && seen.Playing; {
 	case l.eager && time.Since(l.wishedAt) < wishLasts:
+	case playing && unsure && !playsAny(seen, state.Queue) && state.clock(seen.At) < boundary:
+		l.unsure = true // probably still in the song that has just ended
+		return boundaryRetry
 	case playing && !playsAny(seen, state.Queue):
 		// Pressing play must not replace what someone else is listening to.
 		return l.stepAway(StatusElsewhere)

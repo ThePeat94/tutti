@@ -840,6 +840,21 @@ func TestRestartContinuesWhereTheMusicIs(t *testing.T) {
 	})
 }
 
+func TestARestartBetweenTwoSongs(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.add("a", "b")
+		p.play()
+		p.after(30 * time.Second)
+		p.players["ben"].Jump(-2 * time.Second)
+		for p.room.Snapshot().Position < 176*time.Second {
+			p.after(100 * time.Millisecond)
+		}
+		p.restart(5 * time.Second)
+		p.after(20 * time.Second)
+		p.wantTogether("b", time.Second, "ada", "ben")
+	})
+}
+
 func TestARestartDoesNotStartAPausedApp(t *testing.T) {
 	inBubble(t, []string{"ada", "ben", "cleo"}, func(p *party) {
 		p.add("a", "b")
