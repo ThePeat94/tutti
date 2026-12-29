@@ -52,6 +52,9 @@ of its own.
 position. So a jump becomes a seek, a skip becomes "next song", and after a pause the app just resumes. If an app
 refuses one of these, it gets the list.
 
+**What people do in Spotify comes first.** Before a command, the worker looks at the app again if the last look is more
+than a few seconds old. So nobody who has just paused hears music again because someone else skips a song.
+
 **Commands are sent early.** Every app reacts at its own speed. After a start or a seek, the worker measures the
 difference and sends the next one that much earlier. The log shows every command and the difference that followed.
 
@@ -96,8 +99,9 @@ Browsers reconnect on their own, and the first message contains the whole room, 
 that, the queue only follows when it has changed, because it is by far the largest part and phones pay for it.
 
 **One process.** Rooms live in memory and are saved with every change. A restart takes seconds and does not stop the
-music. Afterwards, the worker first looks at each app, so whoever has paused stays paused. Several instances would need
-to agree on who controls which listener. With five people per Spotify app, that is not worth it.
+music. Every worker saves what it knows about its app: the loaded list, the queued songs, and whether the person has
+paused. Afterwards it goes on from there instead of guessing. Several instances would need to agree on who controls
+which listener. With five people per Spotify app, that is not worth it.
 
 **Everyone's songs take turns.** The room keeps one list, because that is what Spotify needs. The songs of one person in
 it are their own queue: adding, removing and moving only change what they play when it is their turn.
