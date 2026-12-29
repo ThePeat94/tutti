@@ -44,6 +44,16 @@ test('lets me choose between my devices', async () => {
   expect(actions.rejoin).toHaveBeenCalledWith('2');
 });
 
+test('stops looking for devices after a while', async () => {
+  vi.useFakeTimers();
+  const devices = vi.spyOn(api, 'devices').mockResolvedValue([]);
+  devices.mockClear();
+  show({ status: 'no_device' });
+  await vi.advanceTimersByTimeAsync(3_600_000);
+  vi.useRealTimers();
+  expect(devices).toHaveBeenCalledTimes(60);
+});
+
 test('returns to the room after a new login', () => {
   show({ status: 'login_expired' });
   expect(screen.getByRole('link').getAttribute('href')).toBe('/api/auth/login?next=%2Fr%2FABCDE23456');

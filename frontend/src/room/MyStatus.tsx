@@ -65,13 +65,17 @@ export function MyStatus() {
   }
 }
 
+/** After ten minutes, the devices are only checked when someone returns to the page. */
+const maxChecks = 60;
+
 function ChooseDevice() {
   const { actions } = useCurrentRoom();
   const attempt = useAttempt();
   const { data: devices = [] } = useQuery({
     queryKey: ['devices'],
     queryFn: api.devices,
-    refetchInterval: 10_000,
+    refetchInterval: ({ state }) => state.dataUpdateCount < maxChecks && 10_000,
+    refetchOnWindowFocus: true,
     staleTime: 0,
   });
   return (
