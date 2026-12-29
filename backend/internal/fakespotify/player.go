@@ -20,7 +20,6 @@ type Player struct {
 	Latency time.Duration
 	Lookup  func(uri string) spotify.Track
 	Refuses []string // commands that this app does not support
-	Missing []string // IDs of songs that are not available in the country
 
 	mu       sync.Mutex
 	device   *spotify.Device
@@ -33,6 +32,7 @@ type Player struct {
 	position time.Duration
 	since    time.Time
 	shuffle  bool
+	missing  []string // IDs of songs that are not available in the country
 	failure  error
 	commands []string
 }
@@ -113,7 +113,7 @@ func (p *Player) Play(_ context.Context, uris []string, position time.Duration, 
 
 // skipMissing goes on to the next song of the list that is available.
 func (p *Player) skipMissing() (skipped bool) {
-	for p.index < len(p.list) && slices.Contains(p.Missing, p.list[p.index].ID) {
+	for p.index < len(p.list) && slices.Contains(p.missing, p.list[p.index].ID) {
 		p.index++
 		skipped = true
 	}
@@ -252,6 +252,9 @@ func (p *Player) Jump(by time.Duration) {
 }
 
 func (p *Player) TurnOnShuffle() { p.change(func(time.Time) { p.shuffle = true }) }
+
+// Miss moves the person to a country without the songs with these IDs.
+func (p *Player) Miss(ids ...string) { p.change(func(time.Time) { p.missing = ids }) }
 
 // Fail makes every request end with err, until it is called with nil.
 func (p *Player) Fail(err error) { p.change(func(time.Time) { p.failure = err }) }

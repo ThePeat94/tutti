@@ -47,9 +47,11 @@ func randomEvening(p *party, seed uint64) {
 		}
 		add(name)
 	}
+	var missing []string
 	for i := 0; i < len(songs); i += 8 {
-		p.players["ben"].Missing = append(p.players["ben"].Missing, songs[i].ID)
+		missing = append(missing, songs[i].ID)
 	}
+	p.players["ben"].Miss(missing...)
 	p.play()
 
 	var history []string
@@ -138,7 +140,7 @@ func randomEvening(p *party, seed uint64) {
 		watch(time.Duration(random.IntN(45)) * time.Second)
 	}
 
-	p.players["ben"].Missing = nil
+	p.players["ben"].Miss()
 	for _, name := range names {
 		add(name)
 		p.players[name].Open(phone, true)

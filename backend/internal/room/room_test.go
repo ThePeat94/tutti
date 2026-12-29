@@ -247,7 +247,7 @@ func TestSlowAppsAreAlignedByStartingThemEarlier(t *testing.T) {
 
 func TestASongThatIsMissingInACountry(t *testing.T) {
 	inBubble(t, []string{"ada", "ben"}, func(p *party) {
-		p.players["ben"].Missing = []string{"b"}
+		p.players["ben"].Miss("b")
 		p.add("a", "b", "c", "d")
 		p.play()
 		p.after(3*time.Minute + 30*time.Second)
@@ -293,7 +293,7 @@ func TestLeavingWhileASongIsMissing(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			inBubble(t, []string{"ada", "ben"}, func(p *party) {
-				p.players["ben"].Missing = []string{"b"}
+				p.players["ben"].Miss("b")
 				p.add("a", "b", "c", "d")
 				p.play()
 				p.after(4 * time.Minute)
@@ -316,7 +316,7 @@ func TestLeavingWhileASongIsMissing(t *testing.T) {
 
 func TestAMissingSongDoesNotCountForTheNextOne(t *testing.T) {
 	inBubble(t, []string{"ada", "ben"}, func(p *party) {
-		p.players["ben"].Missing = []string{"b"}
+		p.players["ben"].Miss("b")
 		p.add("a", "b", "c", "d")
 		p.play()
 		for p.itemID("b") != "" {
@@ -331,7 +331,7 @@ func TestAMissingSongDoesNotCountForTheNextOne(t *testing.T) {
 
 func TestTheLastSongIsMissingInACountry(t *testing.T) {
 	inBubble(t, []string{"ada", "ben"}, func(p *party) {
-		p.players["ben"].Missing = []string{"b"}
+		p.players["ben"].Miss("b")
 		p.add("a", "b")
 		p.play()
 		p.after(3*time.Minute + 40*time.Second)
@@ -1060,7 +1060,7 @@ func TestPausingRightAfterARestart(t *testing.T) {
 
 func TestARestartWhileTheLastSongIsMissing(t *testing.T) {
 	inBubble(t, []string{"ada", "ben"}, func(p *party) {
-		p.players["ben"].Missing = []string{"b"}
+		p.players["ben"].Miss("b")
 		p.add("a", "b")
 		p.play()
 		p.after(4 * time.Minute)
