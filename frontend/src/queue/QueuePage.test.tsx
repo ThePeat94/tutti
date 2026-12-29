@@ -18,7 +18,10 @@ const show = (actions = {}) =>
     { queue, playing: false, positionMs: 60_000, listeners: [listener('Ada'), listener('Ben')] },
     actions,
   );
-const titles = () => screen.queryAllByRole('listitem').map((row) => row.querySelector('p')?.textContent);
+const titles = () =>
+  screen
+    .queryAllByRole('button', { name: /^Play / })
+    .map((row) => row.ariaLabel?.match(/^Play (.+) by/)?.[1]);
 const showMine = () => userEvent.click(screen.getByRole('button', { name: 'My songs 2' }));
 
 test('shows when the songs of everyone begin', () => {
@@ -30,6 +33,13 @@ test('shows when the songs of everyone begin', () => {
     'IntermissionSomebody11 minA',
   ]);
   expect(screen.getAllByRole('img', { name: 'Queued in Spotify' })).toHaveLength(1);
+});
+
+test('a touch plays a song of anyone now', async () => {
+  const playItem = vi.fn().mockResolvedValue(undefined);
+  show({ playItem });
+  await userEvent.click(screen.getByRole('button', { name: 'Play Night Bus Home by Somebody' }));
+  expect(playItem).toHaveBeenCalledWith('item-Night Bus Home', expect.anything());
 });
 
 test('only the own songs can be changed', async () => {

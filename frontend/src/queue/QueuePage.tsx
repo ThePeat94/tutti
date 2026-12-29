@@ -88,7 +88,11 @@ function UpNext() {
         const adder = people.find(({ id }) => id === item.addedBy);
         return (
           <li key={item.itemId} className={styles.item}>
-            <TrackRow track={item} note={<FromSpotify item={item} />}>
+            <TrackRow
+              track={item}
+              start={(actions, signal) => actions.playItem(item.itemId, signal)}
+              note={<FromSpotify item={item} />}
+            >
               <span className={styles.wait}>{formatWait(start)}</span>
               {adder && (
                 <span role="img" aria-label={`Added by ${adder.name}`} title={`Added by ${adder.name}`}>

@@ -54,6 +54,9 @@ export type Room = {
   listeners: Listener[];
 };
 
+/** `startId` is the song that comes first, `offset` the page of the playlist that contains it. */
+export type PlaylistOrder = { shuffle: boolean; startId?: string; offset?: number };
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -64,11 +67,12 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`/api${path}`, {
     method,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
   }).catch(() => {
     throw new ApiError(0, 'offline', 'The server does not answer. Check your connection.');
   });
@@ -99,7 +103,8 @@ export const api = {
 };
 
 export function roomApi(code: string) {
-  const post = <T = void>(path: string, body?: unknown) => request<T>('POST', `/rooms/${code}${path}`, body);
+  const post = <T = void>(path: string, body?: unknown, signal?: AbortSignal) =>
+    request<T>('POST', `/rooms/${code}${path}`, body, signal);
   return {
     leave: () => post('/leave'),
     play: () => post('/play'),
@@ -107,6 +112,11 @@ export function roomApi(code: string) {
     skip: (itemId: string) => post('/skip', { itemId }),
     seek: (itemId: string, positionMs: number) => post('/seek', { itemId, positionMs }),
     rejoin: (deviceId = '') => post('/rejoin', { deviceId }),
+    /** Replaces the current song. */
+    playTrack: (id: string, signal?: AbortSignal) => post('/queue', { trackIds: [id], play: true }, signal),
+    playPlaylist: (playlistId: string, order: PlaylistOrder, signal?: AbortSignal) =>
+      post('/queue', { playlistId, ...order, play: true }, signal),
+    playItem: (itemId: string, signal?: AbortSignal) => post(`/queue/${itemId}/play`, undefined, signal),
     addTrack: (id: string) => post<{ added: number }>('/queue', { trackIds: [id] }),
     addPlaylist: (playlistId: string, shuffle: boolean) =>
       post<{ added: number }>('/queue', { playlistId, shuffle }),

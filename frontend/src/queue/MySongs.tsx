@@ -45,7 +45,11 @@ export function MySongs() {
             }
             onLeft={{ label: 'Remove', icon: <IconX size={22} />, run: () => remove(item.itemId) }}
           >
-            <TrackRow track={item} note={<FromSpotify item={item} />}>
+            <TrackRow
+              track={item}
+              start={(actions, signal) => actions.playItem(item.itemId, signal)}
+              note={<FromSpotify item={item} />}
+            >
               <IconButton label={`Remove ${item.title}`} onClick={() => remove(item.itemId)}>
                 <IconX size={20} />
               </IconButton>

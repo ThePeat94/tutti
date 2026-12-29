@@ -15,6 +15,7 @@ const enough = 72;
 export function Swipeable({ onRight, onLeft, children }: Props) {
   const front = useRef<HTMLDivElement>(null);
   const swipe = useRef<{ id: number; x: number; y: number; moving: boolean } | null>(null);
+  const swiped = useRef(false);
   const [shown, setShown] = useState<{ to: 'right' | 'left'; armed: boolean } | null>(null);
   const action = shown?.to === 'left' ? onLeft : onRight;
 
@@ -22,6 +23,7 @@ export function Swipeable({ onRight, onLeft, children }: Props) {
     if (front.current) front.current.style.translate = distance ? `${distance}px 0` : '';
   };
   const start = (event: PointerEvent) => {
+    swiped.current = false;
     if (event.pointerType === 'mouse' || !event.isPrimary) return;
     swipe.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moving: false };
   };
@@ -37,6 +39,7 @@ export function Swipeable({ onRight, onLeft, children }: Props) {
         return;
       }
       current.moving = true;
+      swiped.current = true;
       front.current?.setPointerCapture(current.id);
     }
     const to = x > 0 ? 'right' : 'left';
@@ -77,6 +80,7 @@ export function Swipeable({ onRight, onLeft, children }: Props) {
         onPointerMove={move}
         onPointerUp={end}
         onPointerCancel={end}
+        onClickCapture={(event) => swiped.current && event.stopPropagation()} // a swipe is no touch
       >
         {children}
       </div>

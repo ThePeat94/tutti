@@ -69,8 +69,7 @@ function Suggestions() {
   return (
     <>
       <p className={styles.message}>
-        Swipe a song to the right to add it to your queue. Songs that you queue in your Spotify app come here
-        on their own.
+        Tap a song to play it for everyone. Swipe it to the right to add it to your queue instead.
       </p>
       {data && data.tracks.length > 0 && (
         <>

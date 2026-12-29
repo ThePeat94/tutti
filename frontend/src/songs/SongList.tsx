@@ -2,27 +2,40 @@ import { IconCheck, IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import type { Track } from '../api.ts';
 import { useCurrentRoom } from '../room/RoomContext.ts';
+import type { Start } from '../room/usePlay.ts';
 import { IconButton } from '../ui/Button.tsx';
 import { useAttempt, useNotice } from '../ui/notice.tsx';
 import { Swipeable } from '../ui/Swipeable.tsx';
 import styles from './SongList.module.css';
 import { TrackRow } from './TrackRow.tsx';
 
-/** Songs that can be added to the own queue, with a swipe or with a button. */
-export function SongList({ tracks, label }: { tracks: Track[]; label: string }) {
+type Props = {
+  tracks: Track[];
+  label: string;
+  /** Some songs do not start alone, but with the rest of their playlist. */
+  startAt?: (track: Track, index: number) => Start;
+};
+
+const alone =
+  ({ id }: Track): Start =>
+  (actions, signal) =>
+    actions.playTrack(id, signal);
+
+/** Songs that play with a touch, and join the own queue with a swipe or a button. */
+export function SongList({ tracks, label, startAt = alone }: Props) {
   // A playlist can contain a song twice, so the id alone is no key.
   return (
     <ul aria-label={label}>
       {tracks.map((track, index) => (
         <li key={`${index} ${track.id}`} className={styles.song}>
-          <Song track={track} />
+          <Song track={track} start={startAt(track, index)} />
         </li>
       ))}
     </ul>
   );
 }
 
-function Song({ track }: { track: Track }) {
+function Song({ track, start }: { track: Track; start: Start }) {
   const { room, actions, mine } = useCurrentRoom();
   const attempt = useAttempt();
   const notify = useNotice();
@@ -48,7 +61,7 @@ function Song({ track }: { track: Track }) {
           : { label: 'Add to your queue', icon: <IconPlus size={22} />, run: add }
       }
     >
-      <TrackRow track={track} current={track.id === room.queue[0]?.id}>
+      <TrackRow track={track} start={start} current={track.id === room.queue[0]?.id}>
         {queued ? (
           <IconButton
             label={`Take ${track.title} out of your queue`}

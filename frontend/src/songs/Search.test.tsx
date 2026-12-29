@@ -42,9 +42,17 @@ test('searches once after typing and adds a song', async () => {
   expect((await screen.findByRole('status')).textContent).toBe('Added to your queue');
 });
 
+test('a touch plays a song', async () => {
+  const playTrack = vi.fn().mockResolvedValue(undefined);
+  await searchFor('copper', ['Copper Sky'], {}, { playTrack });
+  await userEvent.click(await screen.findByText('Copper Sky'));
+  expect(playTrack).toHaveBeenCalledWith('Copper Sky', expect.anything());
+});
+
 test('a swipe to the right adds a song', async () => {
   const addTrack = vi.fn().mockResolvedValue({ added: 1 });
-  await searchFor('copper', ['Copper Sky'], {}, { addTrack });
+  const playTrack = vi.fn();
+  await searchFor('copper', ['Copper Sky'], {}, { addTrack, playTrack });
   await screen.findByText('Copper Sky');
   swipe('Copper Sky', 40);
   swipe('Copper Sky', -200);
@@ -52,6 +60,8 @@ test('a swipe to the right adds a song', async () => {
   expect(addTrack).not.toHaveBeenCalled();
   swipe('Copper Sky', 120);
   await waitFor(() => expect(addTrack).toHaveBeenCalledOnce());
+  fireEvent.click(screen.getByText('Copper Sky')); // some browsers send it after a swipe
+  expect(playTrack).not.toHaveBeenCalled();
 });
 
 test('a song in the own queue can be taken out again', async () => {
