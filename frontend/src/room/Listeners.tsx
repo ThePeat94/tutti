@@ -1,7 +1,7 @@
 import { IconPlus } from '@tabler/icons-react';
 import { maxPeople } from '../api.ts';
 import { Avatar } from '../ui/Avatar.tsx';
-import { isListening, statusText } from './format.ts';
+import { awayTitles, isListening, statusText } from './format.ts';
 import styles from './Listeners.module.css';
 import { useCurrentRoom } from './RoomContext.ts';
 import { useInvite } from './useInvite.ts';
@@ -22,7 +22,7 @@ export function Listeners() {
       <ul className={styles.people}>
         {people.map((person) => (
           <li key={person.id}>
-            <Avatar person={person} ink={person.ink} size={48} away={!isListening(person)} />
+            <Avatar person={person} ink={person.ink} size={48} away={person.status in awayTitles} />
             <span className={styles.name}>{person === myself ? 'You' : person.name}</span>
             <span className={styles.status}>{statusText(person)}</span>
           </li>
