@@ -111,3 +111,23 @@ jobs:
       - run: docker compose logs
         if: failure()
         env: *settings
+
+  publish:
+    if: github.event_name == 'push' && github.repository == 'ThePeat94/tutti'
+    needs: [backend, frontend, browser, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ github.token }}
+      - run: docker buildx create --use
+      - run: |
+          image=ghcr.io/thepeat94/tutti
+          version=${GITHUB_SHA::12}
+          docker buildx build . --push --target app --platform linux/amd64,linux/arm64 \
+            --build-arg "VERSION=$version" --tag "$image:$version" --tag "$image:latest"
