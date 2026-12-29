@@ -97,13 +97,27 @@ func (s *Session) Play(ctx context.Context, uris []string, position time.Duratio
 	}, nil)
 }
 
+// Resume continues with the song and the list that are loaded already.
+func (s *Session) Resume(ctx context.Context) error {
+	return unlessDone(s.call(ctx, http.MethodPut, "/me/player/play", nil, nil, nil))
+}
+
 func (s *Session) Pause(ctx context.Context) error {
-	err := s.call(ctx, http.MethodPut, "/me/player/pause", nil, nil, nil)
+	return unlessDone(s.call(ctx, http.MethodPut, "/me/player/pause", nil, nil, nil))
+}
+
+// unlessDone ignores that Spotify refuses to pause or resume twice.
+func unlessDone(err error) error {
 	var apiError *APIError
 	if errors.As(err, &apiError) && apiError.Status == http.StatusForbidden && !errors.Is(err, ErrPremiumRequired) && !errors.Is(err, ErrNotAllowed) {
-		return nil // already paused
+		return nil
 	}
 	return err
+}
+
+// Next plays the next song of the loaded list.
+func (s *Session) Next(ctx context.Context) error {
+	return s.call(ctx, http.MethodPost, "/me/player/next", nil, nil, nil)
 }
 
 func (s *Session) Seek(ctx context.Context, position time.Duration) error {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -52,6 +53,7 @@ func NewServer() *Server {
 	s.mux.HandleFunc("GET /v1/me/player", s.user(s.playback))
 	s.mux.HandleFunc("GET /v1/me/player/devices", s.user(s.devices))
 	s.mux.HandleFunc("PUT /v1/me/player/play", s.user(s.play))
+	s.mux.HandleFunc("POST /v1/me/player/next", s.command(func(p *Player, r *http.Request) error { return p.Next(r.Context()) }))
 	s.mux.HandleFunc("PUT /v1/me/player/pause", s.command(func(p *Player, r *http.Request) error { return p.Pause(r.Context()) }))
 	s.mux.HandleFunc("PUT /v1/me/player/seek", s.command(func(p *Player, r *http.Request) error {
 		return p.Seek(r.Context(), milliseconds(r.URL.Query().Get("position_ms")))
@@ -198,7 +200,12 @@ func (s *Server) play(w http.ResponseWriter, r *http.Request, id string) {
 		URIs       []string `json:"uris"`
 		PositionMs int64    `json:"position_ms"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.URIs) == 0 {
+	err := json.NewDecoder(r.Body).Decode(&body)
+	if errors.Is(err, io.EOF) {
+		s.command(func(p *Player, r *http.Request) error { return p.Resume(r.Context()) })(w, r)
+		return
+	}
+	if err != nil || len(body.URIs) == 0 {
 		replyError(w, http.StatusBadRequest, "Malformed json", "")
 		return
 	}

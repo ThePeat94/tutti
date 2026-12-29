@@ -70,6 +70,21 @@ func (p *Player) Play(_ context.Context, uris []string, position time.Duration, 
 	})
 }
 
+func (p *Player) Resume(context.Context) error {
+	return p.command("resume", "", func(now time.Time) {
+		p.playing, p.since = len(p.list) > 0, now.Add(p.Latency)
+	})
+}
+
+func (p *Player) Next(context.Context) error {
+	return p.command("next", "", func(now time.Time) {
+		if p.index++; p.index >= len(p.list) {
+			p.list, p.index = append(p.list, Autoplay), len(p.list)
+		}
+		p.playing, p.position, p.since = true, 0, now.Add(p.Latency)
+	})
+}
+
 func (p *Player) Pause(context.Context) error {
 	return p.command("pause", "", p.pause)
 }

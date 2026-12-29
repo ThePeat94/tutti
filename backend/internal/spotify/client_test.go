@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 )
@@ -109,13 +110,31 @@ func TestErrorsNameTheCause(t *testing.T) {
 	}
 }
 
-func TestPausingTwiceIsFine(t *testing.T) {
+func TestPausingOrResumingTwiceIsFine(t *testing.T) {
 	session, _ := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = io.WriteString(w, `{"error":{"status":403,"message":"Player command failed: Restriction violated","reason":"UNKNOWN"}}`)
 	})
 	if err := session.Pause(t.Context()); err != nil {
 		t.Error(err)
+	}
+	if err := session.Resume(t.Context()); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestResumeAndNextKeepTheLoadedSongs(t *testing.T) {
+	var requests []string
+	session, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		requests = append(requests, r.Method+" "+r.URL.String()+string(body))
+		w.WriteHeader(http.StatusNoContent)
+	})
+	if err := errors.Join(session.Resume(t.Context()), session.Next(t.Context())); err != nil {
+		t.Error(err)
+	}
+	if want := []string{"PUT /me/player/play", "POST /me/player/next"}; !slices.Equal(requests, want) {
+		t.Errorf("requests = %q", requests)
 	}
 }
 
