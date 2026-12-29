@@ -19,7 +19,7 @@ type memory struct {
 func (m memory) equals(other memory) bool {
 	a, b := m.Upcoming, other.Upcoming
 	return m.Following == other.Following && m.Away == other.Away && m.Skipped == other.Skipped &&
-		a.Current == b.Current && a.Index == b.Index && a.Played == b.Played && a.Hidden == b.Hidden &&
+		a.Current == b.Current && a.Index == b.Index && a.Played == b.Played && a.Hidden == b.Hidden && a.Own == b.Own &&
 		slices.Equal(a.Loaded, b.Loaded) && slices.Equal(a.Queued, b.Queued) && slices.Equal(a.Missing, b.Missing)
 }
 
@@ -62,11 +62,12 @@ func (l *listener) restore(saved []byte, joining bool, state State, epoch int) {
 	l.following, l.skipped = known.Following, known.Skipped
 	switch {
 	case known.Away != "":
-		l.away, l.awaySince, l.status = true, time.Now(), known.Away
+		l.away, l.status, l.quiet = true, known.Away, known.Away == StatusPaused
 	case l.skipped != "":
 		l.status = StatusUnplayable
 	case l.following:
 		l.confirmed, l.epoch, l.status = true, epoch, StatusSyncing
+		l.previous = l.upcoming.Current
 		if current, ok := state.Current(); ok {
 			l.upcoming.catchUp(current)
 		}

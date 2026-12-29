@@ -77,3 +77,49 @@ func TestCatchingUpAfterARestart(t *testing.T) {
 		t.Errorf("queued = %q, %v", ids(queued), ok)
 	}
 }
+
+// Our list is a b c d. The app is at b, and the person has queued x in Spotify.
+func TestWhereAnAppIs(t *testing.T) {
+	for name, test := range map[string]struct {
+		plays, next string
+		own         bool
+		want        place
+		current     string // of the app
+		goesOnWith  string // in our list
+		queued      string
+	}{
+		"the same song":              {plays: "b", next: "x c d d auto", want: sameSong, current: "b", goesOnWith: "c", queued: "x"},
+		"the queued one":             {plays: "x", next: "c d d auto", want: fromQueue, current: "x", goesOnWith: "c"},
+		"queued a second ago":        {plays: "y", next: "c d d auto", want: newQueued, current: "y", goesOnWith: "c"},
+		"one more is queued":         {plays: "x", next: "y c d d auto", want: fromQueue, current: "x", goesOnWith: "c", queued: "y"},
+		"the next one of our list":   {plays: "c", next: "d d auto", want: ahead, current: "c", goesOnWith: "d"},
+		"the last one":               {plays: "d", next: "d auto", want: ahead, current: "d", goesOnWith: "d"},
+		"after the last one":         {plays: "d", next: "auto", want: ahead, current: "d"},
+		"back":                       {plays: "a", next: "x b c d d auto", want: back, current: "a", goesOnWith: "b", queued: "x"},
+		"further back than we know":  {plays: "p", next: "x b c d d auto", want: back, current: "p", goesOnWith: "b", queued: "x"},
+		"another playlist":           {plays: "p", next: "x q r s", want: elsewhere, current: "b", goesOnWith: "c"},
+		"our song in another list":   {plays: "c", next: "x q r s", want: elsewhere, current: "b", goesOnWith: "c"},
+		"no answer about the next":   {plays: "c", want: ahead, current: "c", goesOnWith: "d"},
+		"unknown and without answer": {plays: "p", want: elsewhere, current: "b", goesOnWith: "c"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var u upcoming
+			var list []Item
+			for _, track := range tracks("a b c d") {
+				list = append(list, Item{ID: track.ID, Track: track})
+			}
+			u.load(listFor(list))
+			u.advance(list[1])
+			u.setQueued(tracks("x"), nil)
+
+			where, after, queued := u.locate(&spotify.Playback{Track: tracks(test.plays)[0]}, tracks(test.next))
+			next := ""
+			if after.Index+1 < len(after.Loaded) {
+				next = after.Loaded[after.Index+1].Track.ID
+			}
+			if where != test.want || after.Current.Track.ID != test.current || next != test.goesOnWith || ids(queued) != test.queued {
+				t.Errorf("place = %s, the app plays %q, then %q, queued = %q", where, after.Current.Track.ID, next, ids(queued))
+			}
+		})
+	}
+}

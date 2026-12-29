@@ -6,6 +6,9 @@ import (
 	"github.com/ThePeat94/spotify-sync/internal/spotify"
 )
 
+// enoughSongs in a row are no coincidence.
+const enoughSongs = 3
+
 // upcoming knows what a Spotify app plays without further commands: first the
 // songs that the person has queued themselves, then the list we have loaded.
 type upcoming struct {
@@ -15,7 +18,8 @@ type upcoming struct {
 	Queued  []string `json:"queued"`  // URIs
 	Missing []string `json:"missing"` // the queued ones that did not fit into the queue of the room
 	Played  string   `json:"played"`  // the last one that left Queued, until a look confirms it
-	Hidden  bool     `json:"hidden"`  // our list is not in sight, so something else comes next
+	Hidden  bool     `json:"hidden"`  // the list is not in sight, so something else comes next
+	Own     bool     `json:"own"`     // the person has started the list, and we only know a part of it
 }
 
 // listFor ends with a repeated song. It never plays, but it marks the end of
@@ -26,12 +30,30 @@ func listFor(queue []Item) []Item {
 }
 
 func (u *upcoming) load(songs []Item) {
-	u.Current, u.Loaded, u.Index, u.Hidden = songs[0], songs, 0, false
+	u.Current, u.Loaded, u.Index, u.Hidden, u.Own = songs[0], songs, 0, false, false
+}
+
+// copy is for a list that the person has started in their app themselves.
+func (u *upcoming) copy(songs []Item) {
+	u.load(songs)
+	u.Own = true
 }
 
 // forget is for apps that have been closed or that play something else now.
 func (u *upcoming) forget() {
-	u.Current, u.Loaded, u.Index = Item{}, nil, 0
+	u.Current, u.Loaded, u.Index, u.Own = Item{}, nil, 0, false
+}
+
+// goTo follows the app to a song of the list. It forgets the list if that song is
+// not part of it.
+func (u *upcoming) goTo(seen *spotify.Playback) {
+	for index := u.Index; index < len(u.Loaded); index++ {
+		if plays(seen, u.Loaded[index]) {
+			u.Current, u.Index = u.Loaded[index], index
+			return
+		}
+	}
+	u.forget()
 }
 
 func (u *upcoming) isCurrent(item Item) bool {
@@ -78,6 +100,91 @@ func (u *upcoming) knows(seen *spotify.Playback) bool {
 	return playsAny(seen, u.Loaded) || slices.Contains(u.Queued, seen.Track.URI) || slices.Contains(u.Queued, seen.LinkedTo)
 }
 
+type place string
+
+const (
+	elsewhere place = "elsewhere" // not in our list, so the person has started something else
+	sameSong  place = "same song"
+	ahead     place = "ahead"      // later in our list
+	back      place = "back"       // earlier in our list
+	fromQueue place = "queue"      // queued in Spotify, as we know
+	newQueued place = "new queued" // queued in Spotify, unknown so far
+)
+
+// locate finds out where in our list an app is, from the song that it plays and
+// the ones that come next. The same song may also be part of other lists, so the
+// next ones have to fit. The result knows how the app goes on from there.
+func (u upcoming) locate(seen *spotify.Playback, next []spotify.Track) (place, upcoming, []spotify.Track) {
+	if u.Loaded == nil {
+		return elsewhere, u, nil
+	}
+	if plays(seen, u.Current) {
+		same := u
+		queued, fits := same.goesOnWith(next)
+		if fits || u.Index+2 != len(u.Loaded) || u.Own {
+			return sameSong, same, queued
+		}
+	}
+	for i, uri := range u.Queued {
+		if uri != seen.Track.URI && uri != seen.LinkedTo {
+			continue
+		}
+		after := u
+		after.Current, after.Queued, after.Played = Item{Track: seen.Track}, u.Queued[i+1:], ""
+		if queued, fits := after.goesOnWith(next); fits {
+			return fromQueue, after, queued
+		}
+	}
+	at := func(index int) (upcoming, []spotify.Track, bool) {
+		after := u
+		after.Current, after.Index, after.Played = u.Loaded[index], index, ""
+		if !plays(seen, after.Current) {
+			return after, nil, false
+		}
+		queued, fits := after.goesOnWith(next)
+		return after, queued, fits
+	}
+	for index := u.Index + 1; index < len(u.Loaded); index++ {
+		if after, queued, fits := at(index); fits {
+			return ahead, after, queued
+		}
+	}
+	for index := u.Index; index >= 0; index-- {
+		if after, queued, fits := at(index); fits {
+			return back, after, queued
+		}
+	}
+	after := u
+	if queued, ok := after.queuedIn(next); ok {
+		if last := len(queued) - 1; last >= 0 && plays(&spotify.Playback{Track: queued[last]}, u.Loaded[u.Index]) {
+			// The current song comes again, so this is a place in their playlist that is
+			// further back than the part we know.
+			known := 0
+			if u.startsWithQueued(queued) {
+				known = len(u.Queued)
+			}
+			var earlier []Item
+			for _, track := range append([]spotify.Track{seen.Track}, queued[known:last]...) {
+				earlier = append(earlier, Item{Track: track})
+			}
+			after.Loaded, after.Current, after.Played = slices.Insert(slices.Clone(u.Loaded), u.Index, earlier...), earlier[0], ""
+			return back, after, queued[:known]
+		}
+		after.Current, after.Played = Item{Track: seen.Track}, ""
+		return newQueued, after, queued
+	}
+	return elsewhere, u, nil
+}
+
+// goesOnWith tells whether the rest of our list comes next. Without an answer
+// from the app, nothing speaks against it.
+func (u *upcoming) goesOnWith(next []spotify.Track) (queued []spotify.Track, fits bool) {
+	if len(next) == 0 || u.Index+1 >= len(u.Loaded) {
+		return nil, true
+	}
+	return u.queuedIn(next)
+}
+
 // queuedIn returns the songs before the rest of our list. It gives up if the
 // list is not there, because then the songs may come from anywhere: a long
 // queue of the person, or an album that they have started.
@@ -104,9 +211,14 @@ func (u *upcoming) queuedIn(queue []spotify.Track) (queued []spotify.Track, ok b
 }
 
 // begins compares a few songs, enough to tell a queued one from the same one in
-// the list.
+// the list. The end of another playlist may look like the beginning of ours, so
+// fewer songs are not enough.
 func begins(queue []spotify.Track, list []Item) bool {
-	for i := range min(len(queue), len(list), 3) {
+	enough := min(len(list), enoughSongs)
+	if len(queue) < enough {
+		return false
+	}
+	for i := range enough {
 		if !plays(&spotify.Playback{Track: queue[i]}, list[i]) {
 			return false
 		}
@@ -151,6 +263,11 @@ func (u *upcoming) newIn(queued []spotify.Track) []spotify.Track {
 
 func (u *upcoming) setQueued(queued, missing []spotify.Track) {
 	u.Queued, u.Missing, u.Played = urisOf(queued), urisOf(missing), ""
+	if u.Index+1 < len(u.Loaded) && u.Current.ID != "" && u.Loaded[u.Index+1].ID == u.Current.ID {
+		// The app shows the current song once more. That may be the one in our list or
+		// the one that the person has queued.
+		u.Played = u.Current.Track.URI
+	}
 }
 
 func urisOf(tracks []spotify.Track) []string {

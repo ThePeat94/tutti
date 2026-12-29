@@ -7,12 +7,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ThePeat94/spotify-sync/internal/fakespotify"
 	"github.com/ThePeat94/spotify-sync/internal/spotify"
 )
 
 // TestRandomEvenings lets five people do what they want for hours. Whatever
 // happens, Ada must hear the song of the room, because she never touches the
-// player in her Spotify app. In the end everyone gets back together.
+// player in her Spotify app. The room must not change unless somebody does
+// something. In the end everyone gets back together.
 func TestRandomEvenings(t *testing.T) {
 	for seed := range uint64(60) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
@@ -25,7 +27,7 @@ func randomEvening(p *party, seed uint64) {
 	random := rand.New(rand.NewPCG(seed, 0))
 	names := []string{"ada", "ben", "cleo", "dan", "eve"}
 	var songs []spotify.Track // written before the apps start and only read then
-	for i := range 800 {
+	for i := range 1600 {
 		songs = append(songs, song(fmt.Sprint(i), time.Duration(20+random.IntN(200))*time.Second).Track)
 	}
 	used := 0
@@ -43,6 +45,9 @@ func randomEvening(p *party, seed uint64) {
 	for _, name := range names {
 		p.players[name].Latency = time.Duration(100+random.IntN(900)) * time.Millisecond
 		p.players[name].Lookup = func(uri string) spotify.Track {
+			if uri == fakespotify.Autoplay.URI {
+				return fakespotify.Autoplay
+			}
 			return songs[slices.IndexFunc(songs, func(track spotify.Track) bool { return track.URI == uri })]
 		}
 		add(name)
@@ -57,13 +62,20 @@ func randomEvening(p *party, seed uint64) {
 	var history []string
 	pressed := map[string]string{} // who has queued which song in Spotify
 	takenOver := map[string]bool{}
+	stalled := map[string]bool{}
 	wrong := 0
+	var before Snapshot
+	var acted time.Time
 	watch := func(d time.Duration) {
 		for range int(d / time.Second) {
 			p.after(time.Second)
 			snapshot := p.room.Snapshot()
+			if reason := changedAlone(before, snapshot); reason != "" && time.Since(acted) > quietAfter {
+				p.Fatalf("%s although nobody has done anything for %s, after %v", reason, time.Since(acted), history)
+			}
+			before = snapshot
 			for _, item := range snapshot.Queue {
-				if !item.FromSpotify || takenOver[item.ID] {
+				if !item.FromSpotify || takenOver[item.ID] || item.Track.URI == fakespotify.Autoplay.URI {
 					continue
 				}
 				if pressed[item.Track.URI] != item.AddedBy {
@@ -94,7 +106,8 @@ func randomEvening(p *party, seed uint64) {
 		if len(queue) > 0 {
 			some = queue[random.IntN(len(queue))]
 		}
-		action := random.IntN(19)
+		action := random.IntN(23)
+		acted = time.Now()
 		history = append(history, fmt.Sprintf("%s:%d", name, action))
 		switch action {
 		case 0, 1:
@@ -143,6 +156,18 @@ func randomEvening(p *party, seed uint64) {
 				app.Open(phone, random.IntN(2) == 0)
 			case 15:
 				p.room.Rejoin(name, "")
+			case 19:
+				app.PressPrevious()
+			case 20:
+				if seen, _ := app.Playback(p.ctx); seen != nil {
+					app.Drag(time.Duration(random.Int64N(int64(max(seen.Track.Duration, 1)))))
+				}
+			case 21:
+				uri := fmt.Sprint("spotify:playlist:", step)
+				app.Start(uri, newSongs(3+random.IntN(10)), random.IntN(3))
+			case 22:
+				stalled[name] = true
+				app.Stall(time.Duration(random.IntN(15)) * time.Second)
 			}
 		}
 		watch(time.Duration(random.IntN(45)) * time.Second)
@@ -159,7 +184,7 @@ func randomEvening(p *party, seed uint64) {
 	p.play()
 	for range 4 { // one of these moments is not around a change of songs
 		p.after(25 * time.Second)
-		if together(p, names) {
+		if together(p, names, stalled) {
 			return
 		}
 	}
@@ -170,11 +195,40 @@ func randomEvening(p *party, seed uint64) {
 	p.Errorf("the room plays %s at %s after %v", p.order(), p.room.Snapshot().Position, history)
 }
 
-func together(p *party, names []string) bool {
+// quietAfter is how long the effect of an action may take, also on an app that
+// has been away.
+const quietAfter = 25 * time.Second
+
+func changedAlone(before, after Snapshot) string {
+	if before.At.IsZero() || !before.Playing || len(before.Queue) == 0 {
+		return ""
+	}
+	left := before.Queue[0].Track.Duration - before.Position
+	passed := after.At.Sub(before.At)
+	switch {
+	case left < passed+time.Second:
+		return "" // the song was over
+	case len(after.Queue) == 0 || after.Queue[0].ID != before.Queue[0].ID:
+		return "the song has changed"
+	case !after.Playing:
+		return "the music has stopped"
+	case (after.Position - before.Position - passed).Abs() > time.Second:
+		return "the position has changed"
+	}
+	return ""
+}
+
+// together allows more for the ones who have lost a moment, because the room does
+// not correct what nobody hears.
+func together(p *party, names []string, stalled map[string]bool) bool {
 	snapshot := p.room.Snapshot()
 	for _, name := range names {
+		allowed := 1500 * time.Millisecond
+		if stalled[name] {
+			allowed = tolerance
+		}
 		seen, _ := p.players[name].Playback(p.ctx)
-		if seen == nil || !seen.Playing || seen.Track.URI != snapshot.Queue[0].Track.URI || (seen.Position-snapshot.Position).Abs() > 1500*time.Millisecond {
+		if seen == nil || !seen.Playing || seen.Track.URI != snapshot.Queue[0].Track.URI || (seen.Position-snapshot.Position).Abs() > allowed {
 			return false
 		}
 	}

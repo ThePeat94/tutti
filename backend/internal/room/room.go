@@ -12,12 +12,18 @@ import (
 	"github.com/ThePeat94/spotify-sync/internal/spotify"
 )
 
-const saveTimeout = 5 * time.Second
+const (
+	saveTimeout  = 5 * time.Second
+	queueTimeout = 1500 * time.Millisecond
+)
 
 var (
 	ErrQueueFull   = errors.New("the queue is full")
 	ErrUnknownItem = errors.New("the song is no longer in the queue")
 	ErrNotInRoom   = errors.New("the person has left the room")
+
+	errOutdated     = errors.New("the room has changed meanwhile")
+	errOthersListen = errors.New("other people are still listening")
 )
 
 // Room is the shared state of one group. All changes go through its mutex.
@@ -138,8 +144,10 @@ func (r *Room) Pause(ctx context.Context) error {
 }
 
 // Skip does nothing if the song is over already. Two people who press the
-// button at the same time therefore skip one song and not two.
+// button at the same time therefore skip one song and not two. A song that
+// someone has queued in Spotify a second ago already counts.
 func (r *Room) Skip(ctx context.Context, itemID string) error {
+	r.lookAtQueues(ctx)
 	return r.change(ctx, func(s *State, now time.Time) error {
 		if current, ok := s.Current(); !ok || current.ID != itemID {
 			return ErrUnknownItem
@@ -161,7 +169,10 @@ func (r *Room) Seek(ctx context.Context, itemID string, position time.Duration) 
 
 // Add returns how many of the songs still fit into the queue of the person.
 func (r *Room) Add(ctx context.Context, personID string, tracks []spotify.Track, from Source) (added int, err error) {
-	items := newItems(personID, tracks, from)
+	return r.addItems(ctx, personID, newItems(personID, tracks, from))
+}
+
+func (r *Room) addItems(ctx context.Context, personID string, items []Item) (added int, err error) {
 	err = r.change(ctx, func(s *State, _ time.Time) error {
 		if !r.hasLocked(personID) {
 			return ErrNotInRoom
@@ -238,10 +249,73 @@ func (r *Room) requestLocked(personID, deviceID string) {
 	}
 }
 
-// change applies a wish to a copy, so that a failed save leaves the room as it was.
+// lookAtQueues waits a moment for the apps, but not for one that does not answer.
+func (r *Room) lookAtQueues(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, queueTimeout)
+	defer cancel()
+	r.mu.Lock()
+	listeners := slices.Clone(r.listeners)
+	r.mu.Unlock()
+	var looking sync.WaitGroup
+	for _, l := range listeners {
+		looking.Go(func() { l.lookNow(ctx) })
+	}
+	looking.Wait()
+}
+
+// lead applies what someone has done in their Spotify app, unless the room has
+// changed since it was observed. It returns the room after the change.
+func (r *Room) lead(ctx context.Context, observed State, epoch int, apply func(*State, time.Time)) (State, int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	err := r.changeLocked(ctx, func(s *State, now time.Time) error {
+		if !r.isAtLocked(s, observed, epoch) {
+			return errOutdated
+		}
+		apply(s, now)
+		return nil
+	})
+	return r.state.clone(), r.epoch, err
+}
+
+func (r *Room) isAtLocked(s *State, observed State, epoch int) bool {
+	expected, _ := observed.Current()
+	current, _ := s.Current()
+	return r.epoch == epoch && current.ID == expected.ID
+}
+
+// stopWithout pauses the room when l stops listening, so that the songs do not
+// pass by unheard. It does nothing as long as anybody else listens.
+func (r *Room) stopWithout(ctx context.Context, l *listener, observed State, epoch int, position time.Duration) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.changeLocked(ctx, func(s *State, _ time.Time) error {
+		if !r.isAtLocked(s, observed, epoch) {
+			return errOutdated
+		}
+		for _, other := range r.listeners {
+			if other != l && (other.status == StatusInSync || other.status == StatusSyncing) {
+				return errOthersListen
+			}
+		}
+		s.Playing, s.Position = false, position
+		return nil
+	})
+}
+
+func (r *Room) replacePlaylist(ctx context.Context, personID string, items []Item) error {
+	return r.changeUpcoming(ctx, func(s *State) bool { s.ReplacePlaylist(personID, items); return true })
+}
+
 func (r *Room) change(ctx context.Context, apply func(*State, time.Time) error) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.changeLocked(ctx, apply)
+}
+
+// changeLocked applies a wish to a copy, so that a failed save leaves the room as
+// it was.
+func (r *Room) changeLocked(ctx context.Context, apply func(*State, time.Time) error) error {
 	now := time.Now()
 	next := r.state.clone()
 	next.Advance(now)
@@ -309,7 +383,22 @@ func (r *Room) observe(l *listener) (State, int, *request) {
 	defer r.mu.Unlock()
 	wish := l.request
 	l.request = nil
-	return r.state.clone(), r.epoch, wish
+	return r.nowLocked(), r.epoch, wish
+}
+
+// now is what the room plays, without taking the wish of a listener.
+func (r *Room) now() State {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.nowLocked()
+}
+
+// nowLocked is right even in the moment when a song has ended and the timer for
+// it is not done yet.
+func (r *Room) nowLocked() State {
+	state := r.state.clone()
+	state.Advance(time.Now())
+	return state
 }
 
 func (r *Room) statusOf(l *listener) Status {
@@ -343,7 +432,7 @@ func (r *Room) join(ctx context.Context, person Person, player Player, saved []b
 	ctx, stop := context.WithCancel(ctx)
 	l := &listener{
 		person: person, room: r, player: player, log: r.log.With("listener", person.ID),
-		stop: stop, done: make(chan struct{}), wake: make(chan struct{}, 1),
+		stop: stop, done: make(chan struct{}), wake: make(chan struct{}, 1), looks: make(chan chan struct{}),
 		status: StatusReady, request: wish, epoch: -1,
 		leads: map[command]time.Duration{play: initialLead, seekTo: initialLead},
 	}

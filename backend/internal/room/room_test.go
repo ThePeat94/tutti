@@ -202,6 +202,30 @@ func (p *party) wantPaused(name string) {
 	}
 }
 
+// wantLed checks that everyone has followed what a person did in Spotify.
+func (p *party) wantLed(song string, names ...string) {
+	p.Helper()
+	p.after(8 * time.Second)
+	p.wantTogether(song, 1500*time.Millisecond, names...)
+	for _, name := range names {
+		p.wantStatus(name, StatusInSync)
+	}
+}
+
+func (p *party) wantOrder(want string) {
+	p.Helper()
+	if got := p.order(); got != want {
+		p.Errorf("queue = %s, want %s", got, want)
+	}
+}
+
+func tracksOf(ids ...string) (tracks []spotify.Track) {
+	for _, id := range ids {
+		tracks = append(tracks, lookup(id))
+	}
+	return tracks
+}
+
 func inBubble(t *testing.T, names []string, scenario func(p *party)) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) { scenario(startParty(t, names...)) })
@@ -262,24 +286,6 @@ func TestASongThatIsMissingInACountry(t *testing.T) {
 		p.after(time.Minute)
 		p.wantTogether("c", time.Second, "ada", "ben")
 		p.wantStatus("ben", StatusInSync)
-	})
-}
-
-func TestOwnMusicWhileASongIsMissing(t *testing.T) {
-	inBubble(t, []string{"ada", "ben"}, func(p *party) {
-		p.players["ben"].Miss("b")
-		p.add("a", "b", "c", "d")
-		p.play()
-		p.after(4 * time.Minute)
-		p.players["ben"].Choose(song("own", time.Hour).Track)
-		p.after(30 * time.Second)
-		p.must(p.room.Pause(p.ctx))
-		p.after(5 * time.Second)
-		p.play()
-		p.after(2 * time.Minute)
-		p.wantTogether("c", time.Second, "ada")
-		p.wantStatus("ben", StatusElsewhere)
-		p.wantHeard("own", 5*time.Second, "ben")
 	})
 }
 
@@ -576,43 +582,29 @@ func TestSongsQueuedInSpotifyJoinTheRoom(t *testing.T) {
 	})
 }
 
-func TestASongQueuedAtTheLastMomentIsNotLost(t *testing.T) {
+func TestASongQueuedAtTheLastMomentPlaysNext(t *testing.T) {
 	inBubble(t, []string{"ada", "ben"}, func(p *party) {
 		p.add("a", "b", "c")
 		p.play()
 		p.after(2*time.Minute + 57*time.Second)
 		p.players["ben"].AddToQueue(lookup("x"))
 		p.after(20 * time.Second)
-		p.wantTogether("b", time.Second, "ada", "ben")
-		if got := p.order(); got != "b x c" {
-			t.Errorf("queue = %s", got)
-		}
-		p.after(3 * time.Minute)
 		p.wantTogether("x", time.Second, "ada", "ben")
+		p.wantOrder("x b c")
+		p.wantHeard("x b c", 7*time.Minute, "ada", "ben")
 	})
 }
 
-func TestTheQueueInSpotifyDoesNotDisturbTheRoom(t *testing.T) {
+func TestASongRemovedInTuttiStaysAway(t *testing.T) {
 	inBubble(t, []string{"ada", "ben"}, func(p *party) {
 		p.add("a", "b", "c", "d")
 		p.play()
 		p.after(30 * time.Second)
-		p.players["ben"].AddToQueue(lookup("x"))
-		p.after(30 * time.Second)
-
-		// Skipping in Spotify brings the song early, but only until the next look.
-		p.players["ben"].PressNext()
-		p.after(30 * time.Second)
-		p.wantTogether("a", time.Second, "ada", "ben")
-
-		// A song that is removed in Tutti stays in Spotify, where nobody can remove it.
 		p.players["ben"].AddToQueue(lookup("y"))
 		p.after(30 * time.Second)
-		p.must(p.room.Remove(p.ctx, "ben", p.itemID("y")))
-		if got := p.order(); got != "a x b c d" {
-			t.Errorf("queue = %s", got)
-		}
-		p.wantHeard("a x b c d", 13*time.Minute, "ada", "ben")
+		p.must(p.room.Remove(p.ctx, "ben", p.itemID("y"))) // it stays in the queue of the app
+		p.wantOrder("a b c d")
+		p.wantHeard("a b c", 7*time.Minute, "ada", "ben")
 	})
 }
 
@@ -638,7 +630,7 @@ func TestALongQueueInSpotifyDoesNotDisturbTheRoom(t *testing.T) {
 		}
 		p.add("a", "b", "c")
 		p.play()
-		p.wantHeard("a b c", 8*time.Minute, "ada", "ben")
+		p.wantHeard("a b c", 7*time.Minute, "ada", "ben")
 		if got := p.order(); got != "c" {
 			t.Errorf("queue = %s", got)
 		}
@@ -774,12 +766,12 @@ func TestChangesDoNotLoadTheSongsAgain(t *testing.T) {
 			p.players["ada"].PressPause()
 			p.after(30 * time.Second)
 			p.players["ada"].PressPlay()
-		}, "a", []string{"seek"}},
+		}, "a", nil},
 		{"own music and back", func(p *party) {
 			p.players["ada"].Choose(lookup("own"))
 			p.after(30 * time.Second)
 			p.players["ada"].Choose(lookup("a"))
-		}, "a", []string{"play"}},
+		}, "a", nil},
 		{"skip in an app that refuses it", func(p *party) {
 			p.players["ada"].Refuses = []string{"next"}
 			p.must(p.room.Skip(p.ctx, p.itemID("a")))
@@ -913,7 +905,7 @@ func TestLargeDriftIsCorrectedOnce(t *testing.T) {
 		p.play()
 		p.after(30 * time.Second)
 		p.players["ada"].Commands()
-		p.players["ada"].Jump(-10 * time.Second)
+		p.players["ada"].Stall(10 * time.Second)
 		p.after(time.Minute)
 		if commands := p.players["ada"].Commands(); !slices.Equal(commands, []string{"seek"}) {
 			t.Errorf("commands = %v", commands)
@@ -932,12 +924,6 @@ func TestShuffleIsTurnedOff(t *testing.T) {
 			t.Error("shuffle is still on")
 		}
 
-		p.players["ada"].Choose(lookup("own"))
-		p.players["ada"].TurnOnShuffle()
-		p.after(30 * time.Second)
-		if seen, _ := p.players["ada"].Playback(p.ctx); !seen.Shuffle {
-			t.Error("shuffle was turned off in the own music")
-		}
 	})
 }
 
@@ -1076,11 +1062,11 @@ func TestTheLastSongEndsDuringARestart(t *testing.T) {
 		p.add("a")
 		p.play()
 		p.after(2*time.Minute + 57*time.Second)
-		p.players["ben"].Choose(song("own", time.Hour).Track)
 		p.restart(5 * time.Second)
 		p.after(20 * time.Second)
 		p.wantPaused("ada")
-		p.wantHeard("own", 5*time.Second, "ben")
+		p.wantPaused("ben")
+		p.wantOrder("")
 	})
 }
 

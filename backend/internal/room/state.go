@@ -141,6 +141,24 @@ func (s *State) Jump(id string, now time.Time) (found bool) {
 	return true
 }
 
+// Take replaces the current song by one that somebody's app plays already, and
+// drops the songs that were skipped on the way there. More than one song in front
+// means that the others come next.
+func (s *State) Take(front []Item, skipped func(Item) bool, position time.Duration, at time.Time) {
+	queue := slices.Clone(front)
+	for _, item := range s.Queue[min(1, len(s.Queue)):] {
+		again := slices.ContainsFunc(front, func(other Item) bool { return other.ID == item.ID })
+		if !again && !skipped(item) {
+			queue = append(queue, item)
+		}
+	}
+	s.Queue = queue
+	if len(front) == 1 {
+		s.takeTurns()
+	}
+	s.Playing, s.Position, s.Since = true, position, at
+}
+
 func (s *State) begin(now time.Time) {
 	s.Playing, s.Position, s.Since = true, 0, now.Add(startDelay)
 }
