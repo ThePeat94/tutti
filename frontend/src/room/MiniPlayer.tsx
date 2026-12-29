@@ -16,7 +16,7 @@ export function MiniPlayer() {
   const song = room.queue[0];
   if (!song) return null;
   const away = myself && awayTitles[myself.status];
-  const canRejoin = myself?.status === 'paused' || myself?.status === 'elsewhere';
+  const canRejoin = room.playing && myself && ['paused', 'elsewhere', 'asleep'].includes(myself.status);
   return (
     <section className={styles.player} aria-label="Now playing">
       <Link to={linkTo()} className={styles.song} aria-label={`Back to ${song.title}`}>

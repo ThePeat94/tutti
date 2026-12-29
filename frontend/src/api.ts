@@ -30,6 +30,7 @@ export type Status =
   | 'no_device'
   | 'paused'
   | 'elsewhere'
+  | 'asleep'
   | 'unreachable'
   | 'unplayable'
   | 'login_expired'

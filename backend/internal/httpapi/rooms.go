@@ -112,6 +112,7 @@ func (s *server) done(w http.ResponseWriter, err error) {
 func (s *server) roomEvents(w http.ResponseWriter, r *http.Request, user store.User, current *room.Room) {
 	changes, stop := current.Watch()
 	defer stop()
+	current.Opened(user.ID)
 	header := w.Header()
 	header.Set("Content-Type", "text/event-stream")
 	header.Set("Cache-Control", "no-store")

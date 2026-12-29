@@ -19,17 +19,22 @@ export function MyStatus() {
     case 'no_device':
       return <ChooseDevice />;
     case 'paused':
+      if (!room.playing) return <Hint title={title}>Press play here or in Spotify to go on.</Hint>;
       return (
         <Hint title={title} action={rejoin}>
-          {room.playing
-            ? 'The room plays on. Press play in Spotify or rejoin here.'
-            : 'Rejoin to hear the room when it plays again.'}
+          The room plays on. Press play in Spotify or rejoin here.
         </Hint>
       );
     case 'elsewhere':
       return (
         <Hint title={title} action={rejoin}>
           Rejoin to hear what the room is playing.
+        </Hint>
+      );
+    case 'asleep':
+      return (
+        <Hint title={title} action={rejoin}>
+          Tutti has stopped looking at your Spotify app. Rejoin to use it for the room again.
         </Hint>
       );
     case 'unplayable':

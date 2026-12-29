@@ -71,7 +71,7 @@ function Beginning() {
   return (
     <section className={styles.empty}>
       <h1>What do you want to hear?</h1>
-      <p>Choose a song or a playlist. It starts for everyone in the room.</p>
+      <p>Play something here or in your Spotify app. It starts for everyone in the room.</p>
       {!wide && (
         <>
           <Link className={styles.search} to={linkTo('search')}>

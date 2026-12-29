@@ -374,6 +374,24 @@ func TestNobodyIsStartedTheNextDay(t *testing.T) {
 	})
 }
 
+func TestOpeningThePageIsEnoughToLeadAgain(t *testing.T) {
+	inBubble(t, []string{"ada", "ben"}, func(p *party) {
+		p.after(12 * time.Hour)
+		p.wantStatus("ada", StatusAsleep)
+		p.room.Opened("ada")
+		p.after(10 * time.Second)
+		p.wantStatus("ada", StatusReady)
+		p.players["ada"].Start("spotify:playlist:p", tracksOf("p", "q"), 0)
+		p.after(10 * time.Second)
+		p.wantLed("p", "ada")
+
+		p.room.Opened("ben")
+		p.after(10 * time.Second)
+		p.wantStatus("ben", StatusAsleep)
+		p.wantPaused("ben")
+	})
+}
+
 func TestASongQueuedDuringAPauseStarts(t *testing.T) {
 	inBubble(t, []string{"ada", "ben"}, func(p *party) {
 		p.add("a", "b", "c", "d")

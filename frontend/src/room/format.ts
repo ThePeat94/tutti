@@ -33,6 +33,8 @@ export function statusText({ status, driftMs }: Listener): string {
       return 'Paused';
     case 'elsewhere':
       return 'Elsewhere';
+    case 'asleep':
+      return 'Asleep';
     case 'unplayable':
       return 'Other song';
     case 'unreachable':
@@ -51,6 +53,7 @@ export const awayTitles: Partial<Record<Status, string>> = {
   no_device: 'Open Spotify to listen',
   paused: 'You paused the music',
   elsewhere: 'You are listening to something else',
+  asleep: 'You have not listened for hours',
   unplayable: 'Spotify does not play this song for you',
   unreachable: 'Spotify does not answer',
   login_expired: 'Your Spotify login has expired',

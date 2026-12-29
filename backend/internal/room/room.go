@@ -230,6 +230,18 @@ func (r *Room) Rejoin(personID, deviceID string) {
 	r.requestLocked(personID, deviceID)
 }
 
+// Opened tells that someone looks at the page of the room. Tutti then looks at
+// their Spotify app again, but if the room plays, they have to ask for the music.
+func (r *Room) Opened(personID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, l := range r.listeners {
+		if l.person.ID == personID && l.status == StatusAsleep && !r.state.Playing {
+			r.requestLocked(personID, "")
+		}
+	}
+}
+
 func (r *Room) loggedIn(personID string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

@@ -4,10 +4,11 @@ import { expect, test, vi } from 'vitest';
 import { api, type Listener } from '../api.ts';
 import { listener, renderInRoom } from './fixtures.tsx';
 import { MyStatus } from './MyStatus.tsx';
+import type { LiveRoom } from './useRoom.ts';
 
-function show(change: Partial<Listener>) {
+function show(change: Partial<Listener>, room: Partial<LiveRoom> = {}) {
   const rejoin = vi.fn().mockResolvedValue(undefined);
-  renderInRoom(<MyStatus />, { listeners: [listener('Ada', change)] }, { rejoin });
+  renderInRoom(<MyStatus />, { listeners: [listener('Ada', change)], ...room }, { rejoin });
   return { rejoin };
 }
 
@@ -18,6 +19,18 @@ test('says nothing while everything works', () => {
 
 test('brings me back after a pause', async () => {
   const actions = show({ status: 'paused' });
+  await userEvent.click(screen.getByRole('button', { name: 'Rejoin' }));
+  expect(actions.rejoin).toHaveBeenCalledWith();
+});
+
+test('leaves it to the play button when the whole room is paused', () => {
+  show({ status: 'paused' }, { playing: false });
+  expect(screen.getByRole('heading').textContent).toBe('You paused the music');
+  expect(screen.queryByRole('button')).toBeNull();
+});
+
+test('uses my app again after a long silence', async () => {
+  const actions = show({ status: 'asleep' }, { playing: false });
   await userEvent.click(screen.getByRole('button', { name: 'Rejoin' }));
   expect(actions.rejoin).toHaveBeenCalledWith();
 });
