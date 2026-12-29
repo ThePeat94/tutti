@@ -57,8 +57,9 @@ If port 8080 is taken, set `PORT` in `.env`.
 | Back up | `make backup`                                                                                               |
 | Restore | `docker compose stop app && docker compose exec -T db pg_restore -U tutti -d tutti --clean < backups/FILE && make up` |
 
-Keep a copy of `.env` with the backups. Without its `APP_SECRET`, the stored Spotify logins are unreadable, and everyone
-has to log in again.
+Backups contain the Spotify logins of everyone, encrypted with `APP_SECRET`. Keep a copy of `.env` in your password manager
+and not next to the backups, because together they give access to these accounts. If you lose the secret, everyone has to
+log in again, and nothing else is lost.
 
 An update restarts the server within seconds. The music does not stop, because every Spotify app already knows the next
 songs.
