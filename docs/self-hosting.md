@@ -18,16 +18,32 @@ installation of Tutti needs its own app.
 
 ## 2. Start Tutti
 
+GitHub builds an image for Intel, AMD and ARM after every change that passes all tests. So you only need one file and
+your settings:
+
 ```sh
-git clone https://github.com/ThePeat94/spotify-sync.git
-cd spotify-sync
-make env    # creates .env with random secrets
+mkdir tutti && cd tutti
+curl -O https://raw.githubusercontent.com/ThePeat94/tutti/main/compose.yaml
+cat > .env <<EOF
+PUBLIC_URL=http://127.0.0.1:8080
+SPOTIFY_CLIENT_ID=
+SPOTIFY_CLIENT_SECRET=
+APP_SECRET=$(openssl rand -hex 32)
+POSTGRES_PASSWORD=$(openssl rand -hex 24)
+EOF
+chmod 600 .env
 ```
 
 Add the client ID and the client secret to `.env`. On a server, also change `PUBLIC_URL`. Then:
 
 ```sh
-make up
+docker compose up -d --wait
+```
+
+To build Tutti yourself instead, clone the repository and use `make env` and `make up`:
+
+```sh
+git clone https://github.com/ThePeat94/tutti.git && cd tutti
 ```
 
 Open the address from `PUBLIC_URL`. On your own computer that is http://127.0.0.1:8080, not `localhost`, which Spotify
@@ -41,8 +57,8 @@ open Spotify on the phones. Tutti controls the Spotify app wherever it runs.
 Phones and friends need an address with HTTPS. Tutti itself only listens on `127.0.0.1:8080`, so nothing is public until
 a reverse proxy forwards to it.
 
-**You have no web server yet:** remove the `#` in front of `COMPOSE_PROFILES=https` in `.env` and run `make up` again.
-Caddy starts next to Tutti and gets a certificate by itself. The ports 80 and 443 have to be free.
+**You have no web server yet:** add the line `COMPOSE_PROFILES=https` to `.env` and start Tutti again. Caddy then runs
+next to it and gets a certificate by itself. The ports 80 and 443 have to be free.
 
 **You have nginx:** use [deploy/nginx.conf](../deploy/nginx.conf) as a template. The important part is
 `proxy_buffering off`, because otherwise live updates arrive late.
@@ -54,11 +70,14 @@ has more space.
 
 ## Update, back up, restore
 
-| Task    | Command                                                                                                     |
-| ------- | ----------------------------------------------------------------------------------------------------------- |
-| Update  | `git pull && make up`                                                                                       |
-| Back up | `make backup`                                                                                               |
-| Restore | `docker compose stop app && docker compose exec -T db pg_restore -U tutti -d tutti --clean < backups/FILE && make up` |
+| Task    | Command                                                                                                                                 |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Update  | `docker compose pull && docker compose up -d --wait`                                                                                    |
+| Back up | `docker compose exec -T db pg_dump -U tutti -Fc tutti > tutti.dump`                                                                     |
+| Restore | `docker compose stop app && docker compose exec -T db pg_restore -U tutti -d tutti --clean < tutti.dump && docker compose up -d --wait` |
+
+If you have cloned the repository, `git pull && make up` updates Tutti, and `make backup` writes to `backups/`. For a
+certain version, add `TUTTI_VERSION=` with the first 12 characters of its commit to `.env`.
 
 Backups contain the Spotify logins of everyone, encrypted with `APP_SECRET`. Keep a copy of `.env` in your password manager
 and not next to the backups, because together they give access to these accounts. If you lose the secret, everyone has to

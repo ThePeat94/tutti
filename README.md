@@ -44,12 +44,8 @@ and log in as Ben. There is no sound, but both simulated apps play.
 
 ## Host it for your friends
 
-```sh
-make env    # creates .env, add your Spotify client ID and secret
-make up
-```
-
-[Host Tutti yourself](docs/self-hosting.md) explains the Spotify app, HTTPS, backups and updates.
+You need one file, your own Spotify app and Docker. The image is ready for Intel, AMD and ARM.
+[Host Tutti yourself](docs/self-hosting.md) explains every step, including HTTPS, backups and updates.
 
 Good to know before you start:
 
