@@ -131,3 +131,25 @@ jobs:
           version=${GITHUB_SHA::12}
           docker buildx build . --push --target app --platform linux/amd64,linux/arm64 \
             --build-arg "VERSION=$version" --tag "$image:$version" --tag "$image:latest"
+
+  notify:
+    if: failure() && github.event_name == 'push' && github.repository == 'ThePeat94/tutti'
+    needs: [backend, frontend, browser, image, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Report the failure on Discord
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$WEBHOOK" ]; then
+            echo "::notice::The secret DISCORD_WEBHOOK is missing, so nobody is told."
+            exit 0
+          fi
+          jq --null-input --arg message "$COMMIT_MESSAGE" --arg url "$RUN_URL" '{
+            content: "❌ **Tutti**: build failed. “\($message | split("\n")[0] // "" | .[:200])” <\($url)>",
+            allowed_mentions: {parse: []}
+          }' | curl --fail --silent --show-error --retry 3 --header "Content-Type: application/json" --data-binary @- "$WEBHOOK"
